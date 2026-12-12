@@ -1,0 +1,6 @@
+apiVersion: runtimeconditions.io/file-manifest/v1alpha1
+kind: RuntimeConditionsFileManifest
+files:
+    runtimeconditions.binding-model.yaml: d033b662d5915c37fdbb4b12299a8e41a233fca2c8cd5f29a9cf393e2d516804
+    runtimeconditions.bindings.yaml: aa86b85731fcea14c1a2d74c217bd90948f099ecea981af68afea77284532370
+    runtimeconditions.extension.yaml: b53801bb40ba8ea14e347944784edbc6bd08a769f2100842382a3c93d6c3d5b9
