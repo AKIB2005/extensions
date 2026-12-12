@@ -47,7 +47,7 @@ class KafkaExtensionTest(unittest.TestCase):
         self.assertEqual(packages["kafka-service"]["rootExtension"], EXTENSION_ID)
         self.assertEqual(
             set(packages["kafka-service"]["languages"]),
-            {"go", "python", "typescript", "java"},
+            {"go", "python", "typescript", "java", "rust"},
         )
 
     def test_topic_access_does_not_require_a_consumer_group(self):

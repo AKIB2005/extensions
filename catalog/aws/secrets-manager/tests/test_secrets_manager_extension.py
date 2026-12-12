@@ -202,4 +202,4 @@ def test_release_and_binding_registration(release):
         Draft202012Validator(read_yaml(MODEL_SCHEMAS / name)).validate(document)
     package = catalog["packages"]["aws-secrets-manager"]
     assert package["rootExtension"] == release["metadata"]["id"]
-    assert set(package["languages"]) == {"go", "python", "typescript", "java"}
+    assert set(package["languages"]) == {"go", "python", "typescript", "java", "rust"}
