@@ -45,8 +45,8 @@ RC_RUST_MSRV_TOOLCHAIN=1.85.0 cargo test --locked
 ```
 
 `binding-generate.yml` generates and commits Rust bindings like the other
-languages for every package with a `rust` entry in `packages.yaml`. No package
-has one yet, and Rust crates are not published.
+languages for every package with a `rust` entry in `packages.yaml`. Every package
+has one, and Rust crates are not published yet.
 
 ## Pull requests
 

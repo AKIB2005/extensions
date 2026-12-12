@@ -38,6 +38,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-aws-s3
+        name: runtimeconditions_aws_s3
+        version: 0.3.0
+        sourceDirectory: bindings/aws-s3/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   aws-secrets-manager:
     rootExtension: https://runtimeconditions.io/extensions/aws/secrets-manager/0.1.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -73,6 +80,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-aws-secrets-manager
+        name: runtimeconditions_aws_secrets_manager
+        version: 0.1.0
+        sourceDirectory: bindings/aws-secrets-manager/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   aws-sqs:
     rootExtension: https://runtimeconditions.io/extensions/aws/sqs/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -108,6 +122,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-aws-sqs
+        name: runtimeconditions_aws_sqs
+        version: 0.2.0
+        sourceDirectory: bindings/aws-sqs/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   common-integrations:
     rootExtension: https://runtimeconditions.io/extensions/rc/common-integrations/v1alpha4/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -143,6 +164,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-common-integrations
+        name: runtimeconditions_common_integrations
+        version: 0.1.0
+        sourceDirectory: bindings/common-integrations/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   env-configuration:
     rootExtension: https://runtimeconditions.io/extensions/rc/env-configuration/v1alpha4/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -178,6 +206,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-env-configuration
+        name: runtimeconditions_env_configuration
+        version: 0.1.0
+        sourceDirectory: bindings/env-configuration/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   cql:
     rootExtension: https://runtimeconditions.io/extensions/rc/cql/0.1.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -213,6 +248,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-cql
+        name: runtimeconditions_cql
+        version: 0.1.0
+        sourceDirectory: bindings/cql/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   file-system:
     rootExtension: https://runtimeconditions.io/extensions/rc/file-system/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -248,6 +290,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-file-system
+        name: runtimeconditions_file_system
+        version: 0.2.0
+        sourceDirectory: bindings/file-system/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   google-analytics:
     rootExtension: https://runtimeconditions.io/extensions/google/analytics/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -283,6 +332,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-google-analytics
+        name: runtimeconditions_google_analytics
+        version: 0.2.0
+        sourceDirectory: bindings/google-analytics/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   gpu:
     rootExtension: https://runtimeconditions.io/extensions/rc/gpu/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -318,6 +374,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-gpu
+        name: runtimeconditions_gpu
+        version: 0.2.0
+        sourceDirectory: bindings/gpu/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   kafka-service:
     rootExtension: https://runtimeconditions.io/extensions/kafka/service/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -353,6 +416,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-kafka-service
+        name: runtimeconditions_kafka_service
+        version: 0.2.0
+        sourceDirectory: bindings/kafka-service/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   kubernetes-api:
     rootExtension: https://runtimeconditions.io/extensions/kubernetes/api/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -388,6 +458,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-kubernetes-api
+        name: runtimeconditions_kubernetes_api
+        version: 0.2.0
+        sourceDirectory: bindings/kubernetes-api/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   nats-service:
     rootExtension: https://runtimeconditions.io/extensions/nats/service/0.3.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -423,6 +500,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-nats-service
+        name: runtimeconditions_nats_service
+        version: 0.3.0
+        sourceDirectory: bindings/nats-service/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   observability:
     rootExtension: https://runtimeconditions.io/extensions/rc/observability/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -458,6 +542,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-observability
+        name: runtimeconditions_observability
+        version: 0.2.0
+        sourceDirectory: bindings/observability/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   rabbitmq-service:
     rootExtension: https://runtimeconditions.io/extensions/rabbitmq/service/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -493,6 +584,13 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-rabbitmq-service
+        name: runtimeconditions_rabbitmq_service
+        version: 0.2.0
+        sourceDirectory: bindings/rabbitmq-service/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
   source-control:
     rootExtension: https://runtimeconditions.io/extensions/rc/source-control/0.2.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -528,3 +626,10 @@ packages:
         languageVersion: 21.0.12
         publicationMode: registry
         registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-source-control
+        name: runtimeconditions_source_control
+        version: 0.2.0
+        sourceDirectory: bindings/source-control/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag

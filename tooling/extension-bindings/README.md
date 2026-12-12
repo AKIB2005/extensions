@@ -296,9 +296,9 @@ rules (package target, crate layout, naming, and diagnostic codes) are in
 the version pinned under `languages.rust` in `toolchain.lock.yaml`. The generated crates
 support Rust 1.85 and later.
 
-Rust bindings are generated and committed by CI like the other languages, once a package
-has a `rust` entry in `packages.yaml`. No package has one yet, and publishing Rust crates
-is not set up: no workflow publishes or tags them. `ci/generate-rust.py` normalizes the model with `rc bindings normalize`, runs and
+Rust bindings are generated and committed by CI like the other languages, for every package
+with a `rust` entry in `packages.yaml`. Every package has one. Publishing Rust crates is not
+set up yet: each entry uses `publicationMode: github-tag`, and no workflow publishes or tags them. `ci/generate-rust.py` normalizes the model with `rc bindings normalize`, runs and
 verifies the emitter, adds the model and the root extension definition beside the binding
 manifest in `runtimeconditions/`, and writes two file manifests: one in
 `runtimeconditions/` for the resources, which a consumer can check inside a packaged

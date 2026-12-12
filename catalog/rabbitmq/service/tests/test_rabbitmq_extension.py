@@ -59,6 +59,7 @@ def test_release_and_binding_registration():
         "python",
         "typescript",
         "java",
+        "rust",
     }
 
 

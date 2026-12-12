@@ -93,4 +93,4 @@ def test_release_and_package_registration(release):
         Draft202012Validator(read_yaml(SCHEMAS / schema_name)).validate(document)
     package = catalog["packages"]["cql"]
     assert package["rootExtension"] == release["metadata"]["id"]
-    assert set(package["languages"]) == {"go", "python", "typescript", "java"}
+    assert set(package["languages"]) == {"go", "python", "typescript", "java", "rust"}
