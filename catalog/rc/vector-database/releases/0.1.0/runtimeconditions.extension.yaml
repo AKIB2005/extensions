@@ -22,6 +22,7 @@ metadata:
     - milvus: the Milvus API, which Zilliz Cloud also offers.
     - opensearch: OpenSearch vector search, which Amazon OpenSearch Service and Amazon OpenSearch Serverless also
       offer.
+    - chroma: the Chroma API, on a Chroma server or on Chroma Cloud.
 
     The interface can also say:
 
@@ -43,9 +44,9 @@ metadata:
     Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
     name.
 
-    Some code runs the vector store inside the workload, with no server: Qdrant with ":memory:" or a local path,
-    Milvus Lite with a local .db file, or embedded Weaviate. The platform has nothing to give such code, so it
-    needs no Condition of this kind.
+    Some code runs the vector store inside the workload, with no server: Chroma PersistentClient or
+    EphemeralClient, Qdrant with ":memory:" or a local path, Milvus Lite with a local .db file, or embedded
+    Weaviate. The platform has nothing to give such code, so it needs no Condition of this kind.
 spec:
   kinds:
     - name: rc.vector_database
@@ -374,6 +375,45 @@ spec:
           provider: amazon_opensearch_service
           region: us-east-1
         ```
+    - name: chroma
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses the Chroma API, on a Chroma server or on Chroma Cloud. A Chroma collection has no size
+        setting: it takes the size of the first vectors added to it. Code that runs Chroma inside the process, with
+        PersistentClient, EphemeralClient or Client(), needs no Condition.
+
+        Example: a Python service that calls chromadb.CloudClient() with no arguments, and then
+        create_collection(name="docs", metadata={"hnsw:space": "cosine"}). CloudClient reads the API key from
+        CHROMA_API_KEY and stops with an error without it. It also reads CHROMA_TENANT and CHROMA_DATABASE.
+        CloudClient reaches only Chroma Cloud, so provider is chroma_cloud.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: chroma
+          metric: cosine
+          provider: chroma_cloud
+        configuration:
+          env:
+            - property: apiKey
+              name: CHROMA_API_KEY
+              sensitive: true
+              required: true
+            - property: tenant
+              name: CHROMA_TENANT
+            - property: database
+              name: CHROMA_DATABASE
+        ```
+
+        Example: a Python service that adds a sparse vector index with SparseVectorIndexConfig to the schema of a
+        collection, and calls collection.search() with Rrf over a dense Knn and a sparse Knn.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: chroma
+          capabilities: [hybrid_search, sparse_vectors]
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -647,6 +687,37 @@ spec:
       targetType: opensearch
       description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
         from the environment.
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: chroma
+      description: How many numbers each vector has, when your code writes it, on an embedding function, such as OpenAIEmbeddingFunction(dimensions=1024).
+        A Chroma collection takes the size of the first vectors added to it. Leave it out if the code does not write it,
+        for example when it only searches, or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: chroma
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean.
+        Leave it out if the code does not write it. Never fill in a default of the database or the SDK.'
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: chroma
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors that store only
+        their non-zero numbers). Other values are allowed: a platform that does not know a value reports that it cannot
+        meet it.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: chroma
+      description: 'The managed service, when your code ties itself to one service. The code shows it with a client that
+        reaches only Chroma Cloud, such as CloudClient in Python and TypeScript, or ChromaHttpClient::cloud in Rust. Write
+        it even when the address itself comes from the environment. Leave it out when nothing in the code ties it to one
+        service, for example when the code only reads an address from the environment. Lower case words joined by _. Known
+        values: chroma_cloud. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: chroma
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment.
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -857,6 +928,15 @@ spec:
         float16: 'Numbers with half precision: data_type "half_float".'
         int8: 'Whole numbers from -128 to 127: data_type "byte".'
         binary: 'One bit for each number: data_type "binary".'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: chroma
+      values: [cosine, dot_product, euclidean]
+      valueDescriptions:
+        cosine: 'Cosine distance: space "cosine", in configuration={"hnsw": {"space": "cosine"}} or the older metadata
+          key "hnsw:space".'
+        dot_product: 'Inner product: space "ip".'
+        euclidean: 'Squared Euclidean distance: space "l2".'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -1998,9 +2078,168 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-chroma
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: chroma
+      description: Checks the interface of a Condition of type chroma. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: chroma
+                description: Always chroma.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, on an embedding function, such
+                  as OpenAIEmbeddingFunction(dimensions=1024). A Chroma collection takes the size of the first vectors
+                  added to it. Leave it out if the code does not write it, for example when it only searches, or when
+                  the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean. Leave it out if the code does not write it. Never fill in a default of the database or the
+                  SDK.'
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors
+                  that store only their non-zero numbers). Other values are allowed: a platform that does not know a value
+                  reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with a
+                  client that reaches only Chroma Cloud, such as CloudClient in Python and TypeScript, or ChromaHttpClient::cloud
+                  in Rust. Write it even when the address itself comes from the environment. Leave it out when nothing
+                  in the code ties it to one service, for example when the code only reads an address from the environment.
+                  Lower case words joined by _. Known values: chroma_cloud. Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-chroma-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: chroma
+      description: Checks the configuration field of a Condition of type chroma.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as CHROMA_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
-      appliesToInterfaceTypes: [pgvector, qdrant, pinecone, weaviate, milvus, opensearch]
+      appliesToInterfaceTypes:
+        - pgvector
+        - qdrant
+        - pinecone
+        - weaviate
+        - milvus
+        - opensearch
+        - chroma
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
