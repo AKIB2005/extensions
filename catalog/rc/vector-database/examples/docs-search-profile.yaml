@@ -1,0 +1,24 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: docs-search
+workload:
+  uri: https://example.com/docs-search
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: chroma
+      metric: cosine
+      provider: chroma_cloud
+    configuration:
+      env:
+        - property: apiKey
+          name: CHROMA_API_KEY
+          sensitive: true
+          required: true
+        - property: tenant
+          name: CHROMA_TENANT
+        - property: database
+          name: CHROMA_DATABASE

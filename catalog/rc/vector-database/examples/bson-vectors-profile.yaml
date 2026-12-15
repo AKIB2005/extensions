@@ -1,0 +1,28 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: bson-vectors
+workload:
+  uri: https://example.com/bson-vectors
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: mongodb
+      vectors:
+        - dimensions: 1024
+          metric: dot_product
+          vectorType: float32
+        - dimensions: 1024
+          metric: dot_product
+          vectorType: int8
+        - dimensions: 1024
+          metric: euclidean
+          vectorType: binary
+    configuration:
+      env:
+        - property: url
+          name: MONGODB_URI
+          sensitive: true
+          required: true
