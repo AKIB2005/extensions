@@ -12,11 +12,12 @@ metadata:
     service. Anything the code leaves open is left out, and the platform decides it. Never fill in a default of
     the database or the SDK: if the code does not write the metric, leave metric out.
 
-    Your code is written for the API of one database. Code written for one database API cannot talk to another.
-    That API is the interface type. There is one interface type for each database API:
+    Your code is written for the API of one database. Code written for Qdrant cannot talk to Pinecone. That API is
+    the interface type. There is one interface type for each database API:
 
     - pgvector: PostgreSQL with the pgvector extension, used through SQL.
     - qdrant: the Qdrant API, over HTTP or gRPC.
+    - pinecone: the Pinecone API.
 
     The interface can also say:
 
@@ -26,13 +27,13 @@ metadata:
     - vectors: the dimensions, metric and vectorType of each vector, when the code keeps several vectors for each
       item.
     - capabilities: database features that the code uses, such as hybrid_search or sparse_vectors.
-    - provider and region: the managed service and the region, when the code fixes them.
+    - provider, cloud and region: the managed service, the cloud and the region, when the code fixes them.
     - protocol: for qdrant, whether the code talks gRPC or HTTP.
 
     The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
-    database, such as PGPASSWORD. It lists only the names, never the values. The platform puts the values in them.
-    If the code picks the database at run time from the environment, configuration has one list for each choice,
-    under alternatives.
+    database, such as PGPASSWORD or PINECONE_API_KEY. It lists only the names, never the values. The platform puts
+    the values in them. If the code picks the database at run time from the environment, configuration has one
+    list for each choice, under alternatives.
 
     Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
     name.
@@ -173,6 +174,63 @@ spec:
               metric: cosine
           capabilities: [sparse_vectors]
         ```
+    - name: pinecone
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses the Pinecone API. Pinecone runs only as a managed service, so this type has no provider
+        field. cloud and region say where the index runs, when the code writes them, for example in
+        deployment={"deployment_type": "managed", "cloud": "aws", "region": "us-east-1"} or
+        ServerlessSpec(cloud="aws", region="us-east-1"). Query and upsert code is the same for managed, pod and BYOC
+        indexes, so this type has no field for the deployment type.
+
+        The Python, Go and Rust SDKs read the API key from PINECONE_API_KEY when the code does not give one, and the
+        address that the SDK uses to create and list indexes from PINECONE_CONTROLLER_HOST. The TypeScript SDK reads
+        them only when the code calls new Pinecone() with no options. The Java SDK reads none of them.
+
+        Example: a Python service that calls Pinecone() with no arguments and creates an index with a dense_vector
+        field with dimension 1024 and metric "cosine", a sparse_vector field, and a string field with
+        full_text_search, in the cloud "aws" and the region "us-east-1". The SDK stops with an error if
+        PINECONE_API_KEY is not set.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: pinecone
+          dimensions: 1024
+          metric: cosine
+          cloud: aws
+          region: us-east-1
+          capabilities: [sparse_vectors, full_text_search]
+        configuration:
+          env:
+            - property: apiKey
+              name: PINECONE_API_KEY
+              sensitive: true
+              required: true
+            - property: url
+              name: PINECONE_CONTROLLER_HOST
+        ```
+
+        Example: a TypeScript service that calls new Pinecone() with no options, and creates an index whose body field
+        has embed: {model: 'llama-text-embed-v2'}, so Pinecone makes the vectors itself, in the cloud "aws" and the
+        region "us-west-2". It opens the index with namespace: 'articles'. The code shows no dimension and no metric.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: pinecone
+          cloud: aws
+          region: us-west-2
+          capabilities: [integrated_embedding, namespaces]
+        configuration:
+          env:
+            - property: apiKey
+              name: PINECONE_API_KEY
+              sensitive: true
+              required: true
+            - property: url
+              name: PINECONE_CONTROLLER_HOST
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -273,6 +331,42 @@ spec:
       targetType: qdrant
       description: 'How your code talks to Qdrant, when the client fixes it: grpc or http. Leave it out if the code lets
         the environment choose.'
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: pinecone
+      description: How many numbers each vector has, when your code writes it, as "dimension" on a dense_vector field,
+        or dimension=1536 when the code creates an index. Leave it out if the code does not write it, for example when
+        it only searches, or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: pinecone
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean.
+        Leave it out if the code does not write it. Never fill in a default of the database or the SDK.'
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: pinecone
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors that store only
+        their non-zero numbers), full_text_search (keyword search by the database, such as BM25), namespaces (data split
+        into named parts inside one index), integrated_embedding (the database turns text into vectors itself), reranking
+        (the database reorders search results with a reranking model), dedicated_read_nodes (the index runs on dedicated
+        read nodes). Other values are allowed: a platform that does not know a value reports that it cannot meet it. Write
+        dedicated_read_nodes only when query code passes scan_factor or max_candidates: they fail on any other index.
+        Do not write it from read_capacity in code that creates or configures an index, which is about size and cost.
+        Write reranking for search(..., rerank=...), or search_records with rerank.'
+    - name: cloud
+      targetKind: rc.vector_database
+      targetType: pinecone
+      description: 'The cloud that the index runs in, when your code writes it, for example cloud="aws" in ServerlessSpec
+        or in deployment={"deployment_type": "managed", ...}. Never write it when the code leaves deployment out: the
+        SDK then picks aws. Do not write it for a BYOC deployment, which gives only an environment id, or for PodSpec(environment=...).
+        Lower case words joined by _. Known values: aws, gcp, azure. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: pinecone
+      description: 'The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the
+        region from the environment. Write it only from ServerlessSpec or a managed deployment, never when the code leaves
+        deployment out: the SDK then picks aws and us-east-1.'
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -361,6 +455,16 @@ spec:
       valueDescriptions:
         grpc: 'gRPC, port 6334 by default: prefer_grpc=True in Python, the Go, Java and Rust clients, or @qdrant/js-client-grpc.'
         http: 'REST over HTTP, port 6333 by default: the Python client without prefer_grpc, or @qdrant/js-client-rest.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: pinecone
+      values: [cosine, dot_product, euclidean]
+      valueDescriptions:
+        cosine: 'Cosine similarity: metric "cosine", or IndexMetricCosine in Go and Metric::Cosine in Rust.'
+        dot_product: 'Dot product: metric "dotproduct", or IndexMetricDotproduct in Go and Metric::Dotproduct in Rust.
+          Only the older Pinecone API (Python SDK 9 and before) needs it for sparse values. Today a sparse_vector field
+          works next to a dense field with another metric, so write dot_product only when the code writes it.'
+        euclidean: 'Euclidean distance: metric "euclidean", or IndexMetricEuclidean in Go and Metric::Euclidean in Rust.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -764,9 +868,146 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-pinecone
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: pinecone
+      description: Checks the interface of a Condition of type pinecone. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: pinecone
+                description: Always pinecone.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, as "dimension" on a dense_vector
+                  field, or dimension=1536 when the code creates an index. Leave it out if the code does not write it,
+                  for example when it only searches, or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean. Leave it out if the code does not write it. Never fill in a default of the database or the
+                  SDK.'
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors
+                  that store only their non-zero numbers), full_text_search (keyword search by the database, such as BM25),
+                  namespaces (data split into named parts inside one index), integrated_embedding (the database turns
+                  text into vectors itself), reranking (the database reorders search results with a reranking model),
+                  dedicated_read_nodes (the index runs on dedicated read nodes). Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it. Write dedicated_read_nodes only when query
+                  code passes scan_factor or max_candidates: they fail on any other index. Do not write it from read_capacity
+                  in code that creates or configures an index, which is about size and cost. Write reranking for search(...,
+                  rerank=...), or search_records with rerank.'
+              cloud:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The cloud that the index runs in, when your code writes it, for example cloud="aws" in ServerlessSpec
+                  or in deployment={"deployment_type": "managed", ...}. Never write it when the code leaves deployment
+                  out: the SDK then picks aws. Do not write it for a BYOC deployment, which gives only an environment
+                  id, or for PodSpec(environment=...). Lower case words joined by _. Known values: aws, gcp, azure. Other
+                  values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: 'The cloud region that your code writes in, such as us-east-1. Leave it out if your code
+                  reads the region from the environment. Write it only from ServerlessSpec or a managed deployment, never
+                  when the code leaves deployment out: the SDK then picks aws and us-east-1.'
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-pinecone-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: pinecone
+      description: Checks the configuration field of a Condition of type pinecone.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as PINECONE_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
-      appliesToInterfaceTypes: [pgvector, qdrant]
+      appliesToInterfaceTypes: [pgvector, qdrant, pinecone]
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
