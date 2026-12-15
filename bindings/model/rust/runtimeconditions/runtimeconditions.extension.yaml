@@ -1,0 +1,3050 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsExtensionDefinition
+metadata:
+  id: https://runtimeconditions.io/extensions/rc/model/0.1.0/runtimeconditions.extension.yaml
+  version: 0.1.0
+  description: |-
+    Use this extension when your workload sends requests to an AI model, such as a large language model or an
+    embedding model.
+
+    The profile comes from the code. A Condition of this kind says what your code does: which API shape it
+    uses, and what it fixes itself, such as the model ID, the service it sends requests to, or the region.
+    Anything the code leaves open is left out, and the platform decides it.
+
+    Your code is written for one API shape: the way it sends a request and reads the answer. That shape is the
+    interface type. For example, code written for OpenAI Chat Completions cannot talk to a model that only
+    accepts the Anthropic Messages API. Many services offer the same shape, so the interface type says how
+    your code talks to the model, not who runs the model. When your code fixes the service, provider says
+    which one.
+
+    There is one interface type for each API shape:
+
+    - openai_chat_completions: the OpenAI Chat Completions API.
+    - openai_responses: the OpenAI Responses API.
+    - openai_realtime: the OpenAI Realtime API.
+    - anthropic_messages: the Anthropic Messages API.
+    - gemini_generate_content: the Gemini generateContent method.
+    - gemini_interactions: the Gemini Interactions API.
+    - ollama_chat: the native Ollama chat API.
+    - bedrock_converse: the Amazon Bedrock Converse API.
+    - bedrock_invoke: the Amazon Bedrock InvokeModel API, with a body in the model's own format.
+    - openai_embeddings: the OpenAI Embeddings API, which turns text into vectors.
+    - gemini_embed_content: the Gemini embedContent method, which turns text into vectors.
+    - ollama_embed: the native Ollama embed API, which turns text into vectors.
+    - bedrock_invoke_embeddings: the Amazon Bedrock InvokeModel API for embedding models.
+
+    The interface can also say:
+
+    - model: the model ID, when the code writes it in.
+    - provider: the service, when the code fixes it, for example with a client class such as AzureOpenAI or
+      AnthropicBedrock, or with a base URL written in the code.
+    - region: the cloud region, when the code writes it in.
+    - capabilities: what the code uses, such as tool_use, vision or streaming.
+    - operations: the Amazon Bedrock Runtime operations that the code calls, such as InvokeModel.
+    - minContextTokens or dimensions: the context window, or the size of each vector.
+
+    The configuration field says which environment variables your code, or the SDK it uses, reads to reach
+    the model, such as OPENAI_API_KEY. It lists only the names, never the values. The platform puts the values
+    in them. If the code picks the service at run time from the environment, configuration has one list for
+    each choice, under alternatives.
+
+    If your workload uses more than one model, for example one to chat and one to make embeddings, add one
+    Condition for each, and give each one a name.
+spec:
+  kinds:
+    - name: rc.model
+      description: |-
+        Your workload sends requests to an AI model, using the API shape that the interface type names.
+
+        Example: a Python service that calls client.responses.create(model="gpt-6.2-sol") on an OpenAI() client.
+        The OpenAI SDK reads the key from OPENAI_API_KEY and fails without it. It can also read the address of the
+        API, the organization and the project.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_responses
+          model: gpt-6.2-sol
+        configuration:
+          env:
+            - property: apiKey
+              name: OPENAI_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: OPENAI_BASE_URL
+            - property: organization
+              name: OPENAI_ORG_ID
+            - property: project
+              name: OPENAI_PROJECT_ID
+        ```
+  interfaceTypes:
+    - name: openai_chat_completions
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the OpenAI Chat Completions API. It sends a list of messages to
+        POST /v1/chat/completions and reads the answer from choices. Many services and model servers also offer
+        this API shape, such as Azure OpenAI, Amazon Bedrock, vLLM and Ollama, so the model does not have to come
+        from OpenAI.
+
+        Example: a Node.js service that calls client.chat.completions.stream() and client.chat.completions.parse()
+        with a JSON schema, on a new OpenAI() client, with the model gpt-6.1-terra.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_chat_completions
+          model: gpt-6.1-terra
+          capabilities: [streaming, structured_output]
+        configuration:
+          env:
+            - property: apiKey
+              name: OPENAI_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: OPENAI_BASE_URL
+            - property: organization
+              name: OPENAI_ORG_ID
+            - property: project
+              name: OPENAI_PROJECT_ID
+        ```
+
+        Example: the same OpenAI client, made with provider: bedrock({region: "us-west-2", endpoint: "runtime"}),
+        so it sends Chat Completions requests to Amazon Bedrock Runtime and signs them with AWS credentials. The
+        SDK reads only AWS_BEDROCK_BASE_URL itself, to change the address.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_chat_completions
+          model: us.openai.gpt-5.6-sol
+          provider: amazon_bedrock_runtime
+          region: us-west-2
+          capabilities: [streaming]
+        configuration:
+          env:
+            - property: baseUrl
+              name: AWS_BEDROCK_BASE_URL
+        ```
+    - name: openai_responses
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the OpenAI Responses API. It sends its input to POST /v1/responses
+        and reads the output items of the response.
+
+        Example: a TypeScript service that makes new OpenAI({provider: bedrock({region: "us-east-2", apiKey:
+        process.env.AWS_BEARER_TOKEN_BEDROCK})}) and calls client.responses.create({model:
+        "openai.gpt-5.6-terra"}). The Bedrock provider sends the requests to Amazon Bedrock Mantle by default.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_responses
+          model: openai.gpt-5.6-terra
+          provider: amazon_bedrock_mantle
+          region: us-east-2
+        configuration:
+          env:
+            - property: apiKey
+              name: AWS_BEARER_TOKEN_BEDROCK
+              sensitive: true
+            - property: baseUrl
+              name: AWS_BEDROCK_BASE_URL
+        ```
+
+        Example: a service that reads the Azure OpenAI address from AZURE_OPENAI_ENDPOINT and the deployment
+        name from AZURE_OPENAI_DEPLOYMENT, stops if either is missing, and signs in with Microsoft Entra ID.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_responses
+          provider: azure_openai
+        configuration:
+          env:
+            - property: endpoint
+              name: AZURE_OPENAI_ENDPOINT
+              required: true
+            - property: model
+              name: AZURE_OPENAI_DEPLOYMENT
+              required: true
+        ```
+    - name: openai_realtime
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the OpenAI Realtime API. It keeps a WebSocket connection open,
+        sends events and reads events back, for example for live speech.
+
+        Example: a Python voice agent that calls client.realtime.connect(model="gpt-realtime-2") on an
+        AsyncOpenAI() client.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_realtime
+          model: gpt-realtime-2
+        configuration:
+          env:
+            - property: apiKey
+              name: OPENAI_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: OPENAI_BASE_URL
+            - property: organization
+              name: OPENAI_ORG_ID
+            - property: project
+              name: OPENAI_PROJECT_ID
+        ```
+    - name: anthropic_messages
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the Anthropic Messages API. It sends a list of messages and reads
+        the content blocks of the answer. The same request shape also reaches Claude on Amazon Bedrock and on
+        Google Cloud Vertex AI, through the AnthropicBedrock and AnthropicVertex clients.
+
+        Example: a Python service that calls client.messages.stream(model="claude-sonnet-5-5") on an Anthropic()
+        client. The SDK reads either an API key or an auth token, and fails without one of them.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: anthropic_messages
+          model: claude-sonnet-5-5
+          capabilities: [streaming]
+        configuration:
+          alternatives:
+            - env:
+                - property: apiKey
+                  name: ANTHROPIC_API_KEY
+                  sensitive: true
+                  required: true
+                - property: baseUrl
+                  name: ANTHROPIC_BASE_URL
+            - env:
+                - property: authToken
+                  name: ANTHROPIC_AUTH_TOKEN
+                  sensitive: true
+                  required: true
+                - property: baseUrl
+                  name: ANTHROPIC_BASE_URL
+        ```
+
+        Example: the same code with AnthropicBedrock(aws_region="us-west-2"). The SDK sends the Messages body to
+        the InvokeModel operation of Amazon Bedrock Runtime.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: anthropic_messages
+          model: global.anthropic.claude-opus-4-6-v1
+          provider: amazon_bedrock_runtime
+          region: us-west-2
+          operations:
+            - name: InvokeModel
+        configuration:
+          env:
+            - property: apiKey
+              name: AWS_BEARER_TOKEN_BEDROCK
+              sensitive: true
+            - property: baseUrl
+              name: ANTHROPIC_BEDROCK_BASE_URL
+        ```
+    - name: gemini_generate_content
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the generateContent method of the Gemini API, or its streaming
+        form streamGenerateContent. It sends contents made of parts and reads the candidates of the answer.
+        Google Cloud Vertex AI accepts the same request shape.
+
+        Example: a Python service that calls client.models.generate_content_stream(model="gemini-4-hydrogen")
+        with a tool and a JSON schema for the answer.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: gemini_generate_content
+          model: gemini-4-hydrogen
+          capabilities: [streaming, tool_use, structured_output]
+        ```
+
+        Example: a Go service that makes genai.NewClient with Backend: genai.BackendGeminiAPI and reads the key
+        itself from GEMINI_API_KEY.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: gemini_generate_content
+          provider: google_gemini_api
+        configuration:
+          env:
+            - property: apiKey
+              name: GEMINI_API_KEY
+              sensitive: true
+              required: true
+        ```
+    - name: gemini_interactions
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the Gemini Interactions API. It sends its input to
+        POST /v1beta/interactions and reads the steps of the interaction.
+
+        Example: a Python service that calls client.interactions.create(model="gemini-4-hydrogen", stream=True).
+        The configuration that a genai.Client() reads is shown in the README of this extension.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: gemini_interactions
+          model: gemini-4-hydrogen
+          capabilities: [streaming]
+        ```
+    - name: ollama_chat
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the native Ollama chat API. It sends messages to POST /api/chat and
+        reads the message of the answer. Code that uses the OpenAI SDK with an Ollama server uses
+        openai_chat_completions instead.
+
+        Example: a Python service that calls ollama.chat(model="gemma4"). The Ollama SDK reads the address from
+        OLLAMA_HOST and a key from OLLAMA_API_KEY, and works without either.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: ollama_chat
+          model: gemma4
+        configuration:
+          env:
+            - property: baseUrl
+              name: OLLAMA_HOST
+            - property: apiKey
+              name: OLLAMA_API_KEY
+              sensitive: true
+        ```
+    - name: bedrock_converse
+      targetKind: rc.model
+      description: |-
+        Your workload talks to the model with the Converse API of Amazon Bedrock, which has one request shape for
+        many models on Bedrock. operations lists the Bedrock operations that your code calls, such as Converse or
+        ConverseStream.
+
+        The AWS SDKs read the region and credentials through their own chain, which also reads files and other
+        sources. Those are not listed under configuration. List only the variables that your code reads itself.
+
+        Example: a Python service that calls converse(modelId="us.anthropic.claude-haiku-4-5-20251001-v1:0") on
+        boto3.client("bedrock-runtime", region_name="us-east-1").
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: bedrock_converse
+          model: us.anthropic.claude-haiku-4-5-20251001-v1:0
+          region: us-east-1
+          operations:
+            - name: Converse
+        ```
+    - name: bedrock_invoke
+      targetKind: rc.model
+      description: |-
+        Your workload sends a request body in the model's own format to the InvokeModel API of Amazon Bedrock,
+        and reads the answer in that format. Use this type only when the body has no interface type of its own,
+        for example an Amazon Titan Text or Amazon Nova body. Code that sends an Anthropic Messages body or an
+        OpenAI Chat Completions body through InvokeModel uses anthropic_messages or openai_chat_completions, with
+        provider amazon_bedrock_runtime. bodyFormat names the body.
+
+        Example: a Python service that calls invoke_model with a body of inputText and textGenerationConfig, and
+        reads results[0].outputText.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: bedrock_invoke
+          bodyFormat: titan_text
+          operations:
+            - name: InvokeModel
+        ```
+
+        Example: a voice service that calls invoke_model_with_bidirectional_stream(modelId="amazon.nova-sonic-v1:0").
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: bedrock_invoke
+          model: amazon.nova-sonic-v1:0
+          bodyFormat: nova_sonic
+          capabilities: [audio_input, streaming]
+          operations:
+            - name: InvokeModelWithBidirectionalStream
+        ```
+    - name: openai_embeddings
+      targetKind: rc.model
+      description: |-
+        Your workload turns text into embeddings with the OpenAI Embeddings API. It sends text to
+        POST /v1/embeddings and reads one vector of numbers for each input. Many services and model servers also
+        offer this API shape.
+
+        Example: a Python service that calls client.embeddings.create(model="text-embedding-3-large",
+        dimensions=1024) on an OpenAI() client.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: openai_embeddings
+          model: text-embedding-3-large
+          dimensions: 1024
+        configuration:
+          env:
+            - property: apiKey
+              name: OPENAI_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: OPENAI_BASE_URL
+            - property: organization
+              name: OPENAI_ORG_ID
+            - property: project
+              name: OPENAI_PROJECT_ID
+        ```
+    - name: gemini_embed_content
+      targetKind: rc.model
+      description: |-
+        Your workload turns text into embeddings with the embedContent method of the Gemini API, or its batch
+        form batchEmbedContents. It sends content to POST /v1beta/models/{model}:embedContent and reads one
+        vector of numbers from embedding.values.
+
+        Example: a Python service that calls client.models.embed_content(model="gemini-embedding-2") with
+        output_dimensionality=768.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: gemini_embed_content
+          model: gemini-embedding-2
+          dimensions: 768
+        ```
+    - name: ollama_embed
+      targetKind: rc.model
+      description: |-
+        Your workload turns text into embeddings with the native Ollama API. It sends text to POST /api/embed and
+        reads the vectors.
+
+        Example: a Python service that calls ollama.embed(model="gemma4").
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: ollama_embed
+          model: gemma4
+        configuration:
+          env:
+            - property: baseUrl
+              name: OLLAMA_HOST
+            - property: apiKey
+              name: OLLAMA_API_KEY
+              sensitive: true
+        ```
+    - name: bedrock_invoke_embeddings
+      targetKind: rc.model
+      description: |-
+        Your workload turns text or pictures into embeddings with the InvokeModel API of Amazon Bedrock, in the
+        model's own body format, for example Amazon Titan Embeddings or Cohere Embed. bodyFormat names the body.
+
+        Example: a Python service that calls invoke_model(modelId="amazon.titan-embed-text-v2:0") with a body of
+        inputText, on boto3.client("bedrock-runtime", region_name="us-east-1"), and reads embedding.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: bedrock_invoke_embeddings
+          model: amazon.titan-embed-text-v2:0
+          region: us-east-1
+          bodyFormat: titan_embed_text
+          operations:
+            - name: InvokeModel
+        ```
+
+        Example: a service that sends pictures to cohere.embed-v4:0 and asks for vectors with 1024 numbers.
+
+        ```condition
+        kind: rc.model
+        interface:
+          type: bedrock_invoke_embeddings
+          model: cohere.embed-v4:0
+          bodyFormat: cohere_embed
+          dimensions: 1024
+          capabilities: [vision]
+          operations:
+            - name: InvokeModel
+        ```
+  interfaceFields:
+    - name: model
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: operations
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      description: The Amazon Bedrock Runtime operations that your code calls, by their AWS API names.
+    - name: model
+      targetKind: rc.model
+      targetType: openai_responses
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: openai_responses
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: openai_responses
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: openai_responses
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: openai_responses
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: model
+      targetKind: rc.model
+      targetType: openai_realtime
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: openai_realtime
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: openai_realtime
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: openai_realtime
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: openai_realtime
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: model
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: operations
+      targetKind: rc.model
+      targetType: anthropic_messages
+      description: The Amazon Bedrock Runtime operations that your code calls, by their AWS API names.
+    - name: model
+      targetKind: rc.model
+      targetType: gemini_generate_content
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: gemini_generate_content
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: gemini_generate_content
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: gemini_generate_content
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: gemini_generate_content
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: model
+      targetKind: rc.model
+      targetType: gemini_interactions
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: gemini_interactions
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: gemini_interactions
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: gemini_interactions
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: gemini_interactions
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: model
+      targetKind: rc.model
+      targetType: ollama_chat
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: ollama_chat
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: ollama_chat
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: ollama_chat
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: ollama_chat
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: model
+      targetKind: rc.model
+      targetType: bedrock_converse
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: bedrock_converse
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: bedrock_converse
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: bedrock_converse
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: operations
+      targetKind: rc.model
+      targetType: bedrock_converse
+      description: The Amazon Bedrock Runtime operations that your code calls, by their AWS API names.
+    - name: model
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: minContextTokens
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: The smallest context window that the model must have, in tokens. A profiler does not find this in code;
+        declare it yourself when you need it.
+    - name: bodyFormat
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: The model body format that your code builds and reads, such as titan_text or cohere_embed. Leave it
+        out if you cannot tell.
+    - name: operations
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      description: The Amazon Bedrock Runtime operations that your code calls, by their AWS API names.
+    - name: model
+      targetKind: rc.model
+      targetType: openai_embeddings
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: openai_embeddings
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: openai_embeddings
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: openai_embeddings
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: dimensions
+      targetKind: rc.model
+      targetType: openai_embeddings
+      description: How many numbers each vector must have, when your code asks for a size.
+    - name: model
+      targetKind: rc.model
+      targetType: gemini_embed_content
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: gemini_embed_content
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: gemini_embed_content
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: gemini_embed_content
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: dimensions
+      targetKind: rc.model
+      targetType: gemini_embed_content
+      description: How many numbers each vector must have, when your code asks for a size.
+    - name: model
+      targetKind: rc.model
+      targetType: ollama_embed
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: ollama_embed
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: ollama_embed
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.model
+      targetType: ollama_embed
+      description: 'The service that your code sends the requests to, when the code fixes it: with a client class such
+        as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written in the code. Leave
+        it out if the code lets the environment choose, for example through OPENAI_BASE_URL. Lower case words joined by
+        _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime, amazon_bedrock_mantle, google_gemini_api,
+        google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry, mistral, ollama. Other values are
+        allowed.'
+    - name: dimensions
+      targetKind: rc.model
+      targetType: ollama_embed
+      description: How many numbers each vector must have, when your code asks for a size.
+    - name: model
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5. Leave
+        it out if your code reads the model from an environment variable or lets the platform choose.
+    - name: region
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your code reads
+        the region from the environment.
+    - name: capabilities
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+        reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it.'
+    - name: dimensions
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: How many numbers each vector must have, when your code asks for a size.
+    - name: bodyFormat
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: The model body format that your code builds and reads, such as titan_text or cohere_embed. Leave it
+        out if you cannot tell.
+    - name: operations
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      description: The Amazon Bedrock Runtime operations that your code calls, by their AWS API names.
+  fieldValues:
+    - field: interface.operations[].name
+      targetKind: rc.model
+      targetType: openai_chat_completions
+      values:
+        - InvokeModel
+        - InvokeModelWithResponseStream
+        - CountTokens
+        - ApplyGuardrail
+        - InvokeGuardrailChecks
+      valueDescriptions:
+        InvokeModel: Send a request body in the model's own format and get the whole answer at once.
+        InvokeModelWithResponseStream: Send a request body in the model's own format and get the answer in parts.
+        CountTokens: Ask how many tokens a request would use, without running the model.
+        ApplyGuardrail: Check text against an Amazon Bedrock guardrail, without calling a model.
+        InvokeGuardrailChecks: Check messages against guardrail checks that the request itself defines.
+    - field: interface.operations[].name
+      targetKind: rc.model
+      targetType: anthropic_messages
+      values:
+        - InvokeModel
+        - InvokeModelWithResponseStream
+        - CountTokens
+        - ApplyGuardrail
+        - InvokeGuardrailChecks
+      valueDescriptions:
+        InvokeModel: Send a request body in the model's own format and get the whole answer at once.
+        InvokeModelWithResponseStream: Send a request body in the model's own format and get the answer in parts.
+        CountTokens: Ask how many tokens a request would use, without running the model.
+        ApplyGuardrail: Check text against an Amazon Bedrock guardrail, without calling a model.
+        InvokeGuardrailChecks: Check messages against guardrail checks that the request itself defines.
+    - field: interface.operations[].name
+      targetKind: rc.model
+      targetType: bedrock_converse
+      values:
+        - Converse
+        - ConverseStream
+        - CountTokens
+        - ApplyGuardrail
+        - InvokeGuardrailChecks
+      valueDescriptions:
+        Converse: Send messages to a model with the Converse request shape and get the whole answer at once.
+        ConverseStream: Send messages with the Converse request shape and get the answer in parts while the model writes
+          it.
+        CountTokens: Ask how many tokens a request would use, without running the model.
+        ApplyGuardrail: Check text against an Amazon Bedrock guardrail, without calling a model.
+        InvokeGuardrailChecks: Check messages against guardrail checks that the request itself defines.
+    - field: interface.operations[].name
+      targetKind: rc.model
+      targetType: bedrock_invoke
+      values:
+        - InvokeModel
+        - InvokeModelWithResponseStream
+        - InvokeModelWithBidirectionalStream
+        - StartAsyncInvoke
+        - GetAsyncInvoke
+        - ListAsyncInvokes
+        - CountTokens
+        - ApplyGuardrail
+        - InvokeGuardrailChecks
+      valueDescriptions:
+        InvokeModel: Send a request body in the model's own format and get the whole answer at once.
+        InvokeModelWithResponseStream: Send a request body in the model's own format and get the answer in parts.
+        InvokeModelWithBidirectionalStream: Keep a two-way stream open with the model, for example for live speech.
+        StartAsyncInvoke: Start a long model job that writes its result to storage later.
+        GetAsyncInvoke: Read the state of one long model job.
+        ListAsyncInvokes: List long model jobs.
+        CountTokens: Ask how many tokens a request would use, without running the model.
+        ApplyGuardrail: Check text against an Amazon Bedrock guardrail, without calling a model.
+        InvokeGuardrailChecks: Check messages against guardrail checks that the request itself defines.
+    - field: interface.operations[].name
+      targetKind: rc.model
+      targetType: bedrock_invoke_embeddings
+      values: [InvokeModel]
+      valueDescriptions:
+        InvokeModel: Send a request body in the model's own format and get the whole answer at once.
+  schemas:
+    - id: rc-model-openai-chat-completions
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_chat_completions
+      description: Checks the interface of a Condition of type openai_chat_completions. Fields from other extensions are
+        allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: openai_chat_completions
+                description: Always openai_chat_completions.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+              operations:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModel
+                          description: Send a request body in the model's own format and get the whole answer at once.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModelWithResponseStream
+                          description: Send a request body in the model's own format and get the answer in parts.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: CountTokens
+                          description: Ask how many tokens a request would use, without running the model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ApplyGuardrail
+                          description: Check text against an Amazon Bedrock guardrail, without calling a model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeGuardrailChecks
+                          description: Check messages against guardrail checks that the request itself defines.
+                      additionalProperties: false
+                description: The Amazon Bedrock Runtime operations that your code calls, each one once, by their AWS API
+                  names. Only when the requests go to amazon_bedrock_runtime.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-openai-chat-completions-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_chat_completions
+      description: Checks the configuration field of a Condition of type openai_chat_completions.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-openai-responses
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_responses
+      description: Checks the interface of a Condition of type openai_responses. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: openai_responses
+                description: Always openai_responses.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-openai-responses-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_responses
+      description: Checks the configuration field of a Condition of type openai_responses.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-openai-realtime
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_realtime
+      description: Checks the interface of a Condition of type openai_realtime. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: openai_realtime
+                description: Always openai_realtime.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-openai-realtime-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_realtime
+      description: Checks the configuration field of a Condition of type openai_realtime.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-anthropic-messages
+      appliesToKind: rc.model
+      appliesToInterfaceType: anthropic_messages
+      description: Checks the interface of a Condition of type anthropic_messages. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: anthropic_messages
+                description: Always anthropic_messages.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+              operations:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModel
+                          description: Send a request body in the model's own format and get the whole answer at once.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModelWithResponseStream
+                          description: Send a request body in the model's own format and get the answer in parts.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: CountTokens
+                          description: Ask how many tokens a request would use, without running the model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ApplyGuardrail
+                          description: Check text against an Amazon Bedrock guardrail, without calling a model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeGuardrailChecks
+                          description: Check messages against guardrail checks that the request itself defines.
+                      additionalProperties: false
+                description: The Amazon Bedrock Runtime operations that your code calls, each one once, by their AWS API
+                  names. Only when the requests go to amazon_bedrock_runtime.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-anthropic-messages-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: anthropic_messages
+      description: Checks the configuration field of a Condition of type anthropic_messages.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-gemini-generate-content
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_generate_content
+      description: Checks the interface of a Condition of type gemini_generate_content. Fields from other extensions are
+        allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: gemini_generate_content
+                description: Always gemini_generate_content.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-gemini-generate-content-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_generate_content
+      description: Checks the configuration field of a Condition of type gemini_generate_content.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-gemini-interactions
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_interactions
+      description: Checks the interface of a Condition of type gemini_interactions. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: gemini_interactions
+                description: Always gemini_interactions.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-gemini-interactions-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_interactions
+      description: Checks the configuration field of a Condition of type gemini_interactions.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-ollama-chat
+      appliesToKind: rc.model
+      appliesToInterfaceType: ollama_chat
+      description: Checks the interface of a Condition of type ollama_chat. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: ollama_chat
+                description: Always ollama_chat.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-ollama-chat-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: ollama_chat
+      description: Checks the configuration field of a Condition of type ollama_chat.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-bedrock-converse
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_converse
+      description: Checks the interface of a Condition of type bedrock_converse. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type, operations]
+            properties:
+              type:
+                const: bedrock_converse
+                description: Always bedrock_converse.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+              operations:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: Converse
+                          description: Send messages to a model with the Converse request shape and get the whole answer
+                            at once.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ConverseStream
+                          description: Send messages with the Converse request shape and get the answer in parts while
+                            the model writes it.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: CountTokens
+                          description: Ask how many tokens a request would use, without running the model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ApplyGuardrail
+                          description: Check text against an Amazon Bedrock guardrail, without calling a model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeGuardrailChecks
+                          description: Check messages against guardrail checks that the request itself defines.
+                      additionalProperties: false
+                description: The Amazon Bedrock Runtime operations that your code calls, each one once, by their AWS API
+                  names.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-bedrock-converse-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_converse
+      description: Checks the configuration field of a Condition of type bedrock_converse.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+    - id: rc-model-bedrock-invoke
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_invoke
+      description: Checks the interface of a Condition of type bedrock_invoke. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type, operations]
+            properties:
+              type:
+                const: bedrock_invoke
+                description: Always bedrock_invoke.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              minContextTokens:
+                type: integer
+                minimum: 1
+                description: The smallest context window that the model must have, in tokens. A profiler does not find
+                  this in code; declare it yourself when you need it.
+              bodyFormat:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                not:
+                  enum:
+                    - anthropic_messages
+                    - openai_chat_completions
+                    - openai_responses
+                description: The model body format that your code builds and reads, such as titan_text or cohere_embed.
+                  Leave it out if you cannot tell.
+              operations:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModel
+                          description: Send a request body in the model's own format and get the whole answer at once.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModelWithResponseStream
+                          description: Send a request body in the model's own format and get the answer in parts.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModelWithBidirectionalStream
+                          description: Keep a two-way stream open with the model, for example for live speech.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: StartAsyncInvoke
+                          description: Start a long model job that writes its result to storage later.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: GetAsyncInvoke
+                          description: Read the state of one long model job.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ListAsyncInvokes
+                          description: List long model jobs.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: CountTokens
+                          description: Ask how many tokens a request would use, without running the model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: ApplyGuardrail
+                          description: Check text against an Amazon Bedrock guardrail, without calling a model.
+                      additionalProperties: false
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeGuardrailChecks
+                          description: Check messages against guardrail checks that the request itself defines.
+                      additionalProperties: false
+                description: The Amazon Bedrock Runtime operations that your code calls, each one once, by their AWS API
+                  names.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-bedrock-invoke-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_invoke
+      description: Checks the configuration field of a Condition of type bedrock_invoke.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+    - id: rc-model-openai-embeddings
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_embeddings
+      description: Checks the interface of a Condition of type openai_embeddings. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: openai_embeddings
+                description: Always openai_embeddings.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector must have, when your code asks for a size.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-openai-embeddings-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: openai_embeddings
+      description: Checks the configuration field of a Condition of type openai_embeddings.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-gemini-embed-content
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_embed_content
+      description: Checks the interface of a Condition of type gemini_embed_content. Fields from other extensions are
+        allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: gemini_embed_content
+                description: Always gemini_embed_content.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector must have, when your code asks for a size.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-gemini-embed-content-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: gemini_embed_content
+      description: Checks the configuration field of a Condition of type gemini_embed_content.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-ollama-embed
+      appliesToKind: rc.model
+      appliesToInterfaceType: ollama_embed
+      description: Checks the interface of a Condition of type ollama_embed. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: ollama_embed
+                description: Always ollama_embed.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The service that your code sends the requests to, when the code fixes it: with a client
+                  class such as AzureOpenAI or AnthropicBedrock, a provider option such as bedrock(), or a base URL written
+                  in the code. Leave it out if the code lets the environment choose, for example through OPENAI_BASE_URL.
+                  Lower case words joined by _. Known values: openai, azure_openai, anthropic, amazon_bedrock_runtime,
+                  amazon_bedrock_mantle, google_gemini_api, google_vertex_ai, anthropic_aws, anthropic_google_cloud, microsoft_foundry,
+                  mistral, ollama. Other values are allowed.'
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector must have, when your code asks for a size.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-ollama-embed-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: ollama_embed
+      description: Checks the configuration field of a Condition of type ollama_embed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The service that this list reaches, when the code picks the service from the environment
+                            at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-model-bedrock-invoke-embeddings
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_invoke_embeddings
+      description: Checks the interface of a Condition of type bedrock_invoke_embeddings. Fields from other extensions
+        are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.model
+            description: Always rc.model.
+          interface:
+            type: object
+            required: [type, operations]
+            properties:
+              type:
+                const: bedrock_invoke_embeddings
+                description: Always bedrock_invoke_embeddings.
+              model:
+                type: string
+                minLength: 1
+                maxLength: 2048
+                description: The model ID that your code writes in, such as gpt-6.2-sol or global.anthropic.claude-opus-5-5.
+                  Leave it out if your code reads the model from an environment variable or lets the platform choose.
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1 or global. Leave it out if your
+                  code reads the region from the environment.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One thing that the model must be able to do, in lower case words joined by _.
+                description: 'What your code uses, each one once. Known values: vision, tool_use, structured_output, streaming,
+                  reasoning, pdf_input, audio_input, batch, web_search, computer_use. Other values are allowed: a platform
+                  that does not know a value reports that it cannot meet it.'
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector must have, when your code asks for a size.
+              bodyFormat:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                not:
+                  enum:
+                    - anthropic_messages
+                    - openai_chat_completions
+                    - openai_responses
+                description: The model body format that your code builds and reads, such as titan_text or cohere_embed.
+                  Leave it out if you cannot tell.
+              operations:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name:
+                          const: InvokeModel
+                          description: Send a request body in the model's own format and get the whole answer at once.
+                      additionalProperties: false
+                description: The Amazon Bedrock Runtime operations that your code calls, each one once, by their AWS API
+                  names.
+            additionalProperties: true
+            description: The API shape that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-model-bedrock-invoke-embeddings-configuration
+      appliesToKind: rc.model
+      appliesToInterfaceType: bedrock_invoke_embeddings
+      description: Checks the configuration field of a Condition of type bedrock_invoke_embeddings.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model.
+              Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: apiKey, authToken, baseUrl,
+                  endpoint, region, project, organization, workspace, resource, apiVersion, model, dimensions, selector.
+                  Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENAI_API_KEY.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+  conditionFields:
+    - name: configuration
+      appliesToKinds: [rc.model]
+      appliesToInterfaceTypes:
+        - openai_chat_completions
+        - openai_responses
+        - openai_realtime
+        - anthropic_messages
+        - gemini_generate_content
+        - gemini_interactions
+        - ollama_chat
+        - bedrock_converse
+        - bedrock_invoke
+        - openai_embeddings
+        - gemini_embed_content
+        - ollama_embed
+        - bedrock_invoke_embeddings
+      description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the model, such
+        as the address of the API and the API key. Names only, never values.

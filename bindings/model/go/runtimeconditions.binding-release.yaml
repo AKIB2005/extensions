@@ -1,0 +1,38 @@
+apiVersion: runtimeconditions.io/binding-release/v1alpha1
+dependencyLock:
+    extensions:
+        - id: https://runtimeconditions.io/extensions/rc/model/0.1.0/runtimeconditions.extension.yaml
+          version: 0.1.0
+          sourceSha256: fd3bd901a25f2a01b9b942313f41ebe45154a361453c76dd724f3e931a4bccdd
+          semanticSha256: 364b3f1ae93d5bbdb28436d5428bd7cce6eeaafca11e2823e07c9833db22e218
+          sourceBackend: catalog
+          sourceLocator: catalog:rc/model/releases/0.1.0/runtimeconditions.extension.yaml
+kind: RuntimeConditionsBindingRelease
+model:
+    apiVersion: runtimeconditions.io/binding-model/v1alpha1
+    semanticSha256: fe7d8d2c3c63a628174af95db2011023458436523c894bd583a235a676df9fc4
+package:
+    coordinate: runtimeconditions.io/x/rc/model
+    language: go
+    minimumGoVersion: "1.25"
+    name: model
+    packageKey: model
+    publicationMode: github-tag
+    version: v0.1.0
+packageDependencies: []
+provenance:
+    mode: production
+    orchestrator:
+        name: rc
+        version: 0.1.0
+        sha256: 23764404c2196c92518a6560cf511cf4def70ef2ef48a901b67380737754dea9
+    profiler:
+        name: go-rc-profiler
+        version: v0.4.0
+        sha256: bd5a4ea6c28bfea5f6d91742533866b4e13c223edf73a8a71a4edf1de1b6d98e
+    sourceDirectory: bindings/model/go
+    targetReleaseTag: bindings/model/go/v0.1.0
+rootExtension:
+    id: https://runtimeconditions.io/extensions/rc/model/0.1.0/runtimeconditions.extension.yaml
+    version: 0.1.0
+    semanticSha256: 364b3f1ae93d5bbdb28436d5428bd7cce6eeaafca11e2823e07c9833db22e218
