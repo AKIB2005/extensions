@@ -18,6 +18,7 @@ metadata:
     - pgvector: PostgreSQL with the pgvector extension, used through SQL.
     - qdrant: the Qdrant API, over HTTP or gRPC.
     - pinecone: the Pinecone API.
+    - weaviate: the Weaviate API.
 
     The interface can also say:
 
@@ -29,6 +30,7 @@ metadata:
     - capabilities: database features that the code uses, such as hybrid_search or sparse_vectors.
     - provider, cloud and region: the managed service, the cloud and the region, when the code fixes them.
     - protocol: for qdrant, whether the code talks gRPC or HTTP.
+    - modules: for weaviate, the Weaviate modules that the code uses, such as text2vec-openai.
 
     The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
     database, such as PGPASSWORD or PINECONE_API_KEY. It lists only the names, never the values. The platform puts
@@ -38,8 +40,8 @@ metadata:
     Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
     name.
 
-    Some code runs the vector store inside the workload, with no server: Qdrant with ":memory:" or a local path.
-    The platform has nothing to give such code, so it needs no Condition of this kind.
+    Some code runs the vector store inside the workload, with no server: Qdrant with ":memory:" or a local path,
+    or embedded Weaviate. The platform has nothing to give such code, so it needs no Condition of this kind.
 spec:
   kinds:
     - name: rc.vector_database
@@ -231,6 +233,55 @@ spec:
             - property: url
               name: PINECONE_CONTROLLER_HOST
         ```
+    - name: weaviate
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses the Weaviate API. The Weaviate clients use REST and gRPC together, and read no environment
+        variables themselves: list only the ones that your code reads, such as WEAVIATE_URL and WEAVIATE_API_KEY. A
+        Weaviate collection has no size setting, so dimensions is known only when the code sets it on a vectorizer
+        module. modules lists the Weaviate modules that the code uses, such as a vectorizer that turns text into
+        vectors on the server. A vectorizer module, such as text2vec-openai, also means the capability
+        integrated_embedding.
+
+        Example: a Python service that reads WEAVIATE_URL, WEAVIATE_API_KEY and OPENAI_API_KEY with os.environ[...],
+        calls weaviate.connect_to_weaviate_cloud with Auth.api_key(...) and the header X-OpenAI-Api-Key, and searches
+        with query.hybrid(query="food", alpha=0.25). Weaviate uses the OpenAI key in its OpenAI modules.
+        connect_to_weaviate_cloud reaches only Weaviate Cloud, so provider is weaviate_cloud, even though the address
+        comes from the environment.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: weaviate
+          provider: weaviate_cloud
+          capabilities: [hybrid_search]
+        configuration:
+          env:
+            - property: url
+              name: WEAVIATE_URL
+              required: true
+            - property: apiKey
+              name: WEAVIATE_API_KEY
+              sensitive: true
+              required: true
+            - property: openaiApiKey
+              name: OPENAI_API_KEY
+              sensitive: true
+              required: true
+        ```
+
+        Example: a Python service that creates a collection with vector_config=Configure.Vectors.text2vec_openai(...),
+        whose index uses distance_metric=VectorDistances.COSINE. Weaviate makes the vectors itself with its
+        text2vec-openai module, so the capabilities include integrated_embedding.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: weaviate
+          metric: cosine
+          modules: [text2vec-openai]
+          capabilities: [integrated_embedding]
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -367,6 +418,53 @@ spec:
       description: 'The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the
         region from the environment. Write it only from ServerlessSpec or a managed deployment, never when the code leaves
         deployment out: the SDK then picks aws and us-east-1.'
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: How many numbers each vector has, when your code writes it, on a vectorizer module, such as text2vec_openai(dimensions=1024).
+        Weaviate has no other place for it. Leave it out if the code does not write it, for example when it only searches,
+        or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        manhattan, hamming. Leave it out if the code does not write it. Never fill in a default of the database or the
+        SDK.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions and metric. Do not use it together with dimensions
+        or metric at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), full_text_search (keyword search by
+        the database, such as BM25), multi_tenancy (the database keeps the data of each tenant apart), integrated_embedding
+        (the database turns text into vectors itself), multi_vector (a list of vectors for one item: each vector of the
+        question is compared with every vector of the item, and the best matches are added up), reranking (the database
+        reorders search results with a reranking model). Other values are allowed: a platform that does not know a value
+        reports that it cannot meet it. Write reranking for a reranker module together with rerank= in the query.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: 'The managed service, when your code ties itself to one service. The code shows it with a helper that
+        reaches only Weaviate Cloud, such as connect_to_weaviate_cloud in Python, connectToWeaviateCloud in TypeScript
+        and Java, or NewWeaviateCloud in Go. Write it even when the address itself comes from the environment. Leave it
+        out when nothing in the code ties it to one service, for example when the code only reads an address from the
+        environment. Lower case words joined by _. Known values: weaviate_cloud. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment.
+    - name: modules
+      targetKind: rc.vector_database
+      targetType: weaviate
+      description: The Weaviate modules that your code uses, each one once, such as text2vec-openai, generative-openai
+        or reranker-cohere. The Weaviate server must have them turned on. A vectorizer module, such as text2vec-openai,
+        makes the vectors on the server, so also write the capability integrated_embedding.
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -465,6 +563,26 @@ spec:
           Only the older Pinecone API (Python SDK 9 and before) needs it for sparse values. Today a sparse_vector field
           works next to a dense field with another metric, so write dot_product only when the code writes it.'
         euclidean: 'Euclidean distance: metric "euclidean", or IndexMetricEuclidean in Go and Metric::Euclidean in Rust.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: weaviate
+      values: [cosine, dot_product, euclidean, manhattan, hamming]
+      valueDescriptions:
+        cosine: 'Cosine distance: "cosine", or VectorDistances.COSINE in Python and DistanceCosine in Go.'
+        dot_product: 'Dot product: "dot", or VectorDistances.DOT in Python.'
+        euclidean: 'Squared Euclidean distance: "l2-squared", or VectorDistances.L2_SQUARED in Python.'
+        manhattan: 'Manhattan distance: "manhattan", or VectorDistances.MANHATTAN in Python.'
+        hamming: 'Hamming distance: "hamming", or VectorDistances.HAMMING in Python.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: weaviate
+      values: [cosine, dot_product, euclidean, manhattan, hamming]
+      valueDescriptions:
+        cosine: 'Cosine distance: "cosine", or VectorDistances.COSINE in Python and DistanceCosine in Go.'
+        dot_product: 'Dot product: "dot", or VectorDistances.DOT in Python.'
+        euclidean: 'Squared Euclidean distance: "l2-squared", or VectorDistances.L2_SQUARED in Python.'
+        manhattan: 'Manhattan distance: "manhattan", or VectorDistances.MANHATTAN in Python.'
+        hamming: 'Hamming distance: "hamming", or VectorDistances.HAMMING in Python.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -1005,9 +1123,205 @@ spec:
                   does not make the variable optional.
             additionalProperties: false
             description: One environment variable and the setting it holds.
+    - id: rc-vector-database-weaviate
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: weaviate
+      description: Checks the interface of a Condition of type weaviate. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: weaviate
+                description: Always weaviate.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, on a vectorizer module, such
+                  as text2vec_openai(dimensions=1024). Weaviate has no other place for it. Leave it out if the code does
+                  not write it, for example when it only searches, or when the size comes from an embedding model at run
+                  time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean, manhattan, hamming]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, manhattan, hamming. Leave it out if the code does not write it. Never fill in a default of
+                  the database or the SDK.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum: [cosine, dot_product, euclidean, manhattan, hamming]
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, manhattan, hamming.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions and metric. Do not use
+                  it together with dimensions or metric at the top of the interface. Vector names are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), full_text_search (keyword
+                  search by the database, such as BM25), multi_tenancy (the database keeps the data of each tenant apart),
+                  integrated_embedding (the database turns text into vectors itself), multi_vector (a list of vectors
+                  for one item: each vector of the question is compared with every vector of the item, and the best matches
+                  are added up), reranking (the database reorders search results with a reranking model). Other values
+                  are allowed: a platform that does not know a value reports that it cannot meet it. Write reranking for
+                  a reranker module together with rerank= in the query.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with a
+                  helper that reaches only Weaviate Cloud, such as connect_to_weaviate_cloud in Python, connectToWeaviateCloud
+                  in TypeScript and Java, or NewWeaviateCloud in Go. Write it even when the address itself comes from
+                  the environment. Leave it out when nothing in the code ties it to one service, for example when the
+                  code only reads an address from the environment. Lower case words joined by _. Known values: weaviate_cloud.
+                  Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment.
+              modules:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                  description: The name of one Weaviate module, such as text2vec-openai.
+                description: The Weaviate modules that your code uses, each one once, such as text2vec-openai, generative-openai
+                  or reranker-cohere. The Weaviate server must have them turned on. A vectorizer module, such as text2vec-openai,
+                  makes the vectors on the server, so also write the capability integrated_embedding.
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+              description: vectors is not used together with dimensions or metric at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-weaviate-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: weaviate
+      description: Checks the configuration field of a Condition of type weaviate.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as WEAVIATE_URL.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
-      appliesToInterfaceTypes: [pgvector, qdrant, pinecone]
+      appliesToInterfaceTypes: [pgvector, qdrant, pinecone, weaviate]
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
