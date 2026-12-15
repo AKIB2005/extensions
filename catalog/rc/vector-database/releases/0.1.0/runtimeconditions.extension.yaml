@@ -16,6 +16,7 @@ metadata:
     That API is the interface type. There is one interface type for each database API:
 
     - pgvector: PostgreSQL with the pgvector extension, used through SQL.
+    - qdrant: the Qdrant API, over HTTP or gRPC.
 
     The interface can also say:
 
@@ -26,6 +27,7 @@ metadata:
       item.
     - capabilities: database features that the code uses, such as hybrid_search or sparse_vectors.
     - provider and region: the managed service and the region, when the code fixes them.
+    - protocol: for qdrant, whether the code talks gRPC or HTTP.
 
     The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
     database, such as PGPASSWORD. It lists only the names, never the values. The platform puts the values in them.
@@ -34,6 +36,9 @@ metadata:
 
     Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
     name.
+
+    Some code runs the vector store inside the workload, with no server: Qdrant with ":memory:" or a local path.
+    The platform has nothing to give such code, so it needs no Condition of this kind.
 spec:
   kinds:
     - name: rc.vector_database
@@ -121,6 +126,53 @@ spec:
           metric: cosine
           vectorType: float16
         ```
+    - name: qdrant
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses the Qdrant API. Qdrant offers the same API over HTTP (REST, port 6333) and gRPC (port
+        6334). The Python client uses HTTP unless the code sets prefer_grpc=True. The Go, Java and Rust clients use
+        gRPC only. In TypeScript, @qdrant/js-client-rest uses HTTP and @qdrant/js-client-grpc uses gRPC. The Qdrant
+        clients read no environment variables themselves: list only the ones that your code reads, such as QDRANT_URL.
+
+        Example: a Rust service that calls Qdrant::from_url("http://xxxxxxxxxx.eu-central.aws.cloud.qdrant.io:6334")
+        with .api_key(std::env::var("QDRANT_API_KEY")), and creates a collection with VectorParamsBuilder::new(512,
+        Distance::Cosine). The address is in Qdrant Cloud, and the Rust client talks gRPC. The code itself reads the
+        API key from QDRANT_API_KEY.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: qdrant
+          dimensions: 512
+          metric: cosine
+          provider: qdrant_cloud
+          protocol: grpc
+        configuration:
+          env:
+            - property: apiKey
+              name: QDRANT_API_KEY
+              sensitive: true
+        ```
+
+        Example: a Python service that calls QdrantClient(url="http://localhost:6333") and creates a collection with
+        two named vectors, image with VectorParams(size=4, distance=models.Distance.DOT) and text with
+        VectorParams(size=5, distance=models.Distance.COSINE), and a sparse vector in sparse_vectors_config. Each
+        vector has its own size and metric, so they go under vectors. Vector names are not written. The code does not
+        set prefer_grpc=True, so the Python client talks HTTP. The address is written in the code, so there is no
+        configuration.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: qdrant
+          protocol: http
+          vectors:
+            - dimensions: 4
+              metric: dot_product
+            - dimensions: 5
+              metric: cosine
+          capabilities: [sparse_vectors]
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -170,6 +222,57 @@ spec:
       targetType: pgvector
       description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
         from the environment.
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: How many numbers each vector has, when your code writes it, in VectorParams(size=1536) or VectorParamsBuilder::new(1536,
+        ...). Leave it out if the code does not write it, for example when it only searches, or when the size comes from
+        an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        manhattan. Leave it out if the code does not write it. Never fill in a default of the database or the SDK.'
+    - name: vectorType
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: 'The type of each number in a vector, when your code writes it. Values: float32, float16, uint8. Write
+        it whenever the code names the number type, also when that is float32. Leave it out if the code does not write
+        it. Sparse vectors are not a vectorType: write the capability sparse_vectors instead.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions, metric and vectorType. Do not use it together
+        with dimensions, metric or vectorType at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors that store only
+        their non-zero numbers), full_text_search (keyword search by the database, such as BM25), multi_tenancy (the database
+        keeps the data of each tenant apart), integrated_embedding (the database turns text into vectors itself), multi_vector
+        (a list of vectors for one item: each vector of the question is compared with every vector of the item, and the
+        best matches are added up). Other values are allowed: a platform that does not know a value reports that it cannot
+        meet it.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: 'The managed service, when your code ties itself to one service. The code shows it with a Qdrant Cloud
+        address written in the code, such as one that ends in .cloud.qdrant.io. Write it even when the address itself
+        comes from the environment. Leave it out when nothing in the code ties it to one service, for example when the
+        code only reads an address from the environment. Lower case words joined by _. Known values: qdrant_cloud. Other
+        values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment.
+    - name: protocol
+      targetKind: rc.vector_database
+      targetType: qdrant
+      description: 'How your code talks to Qdrant, when the client fixes it: grpc or http. Leave it out if the code lets
+        the environment choose.'
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -209,6 +312,55 @@ spec:
         float32: 'Numbers with single precision: the vector column type, such as vector(1536).'
         float16: 'Numbers with half precision: the halfvec column type, such as halfvec(1536).'
         binary: 'One bit for each number: the bit column type, such as bit(1024).'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: qdrant
+      values: [cosine, dot_product, euclidean, manhattan]
+      valueDescriptions:
+        cosine: 'Cosine similarity: Distance.COSINE in Python, Distance_Cosine in Go, Distance.Cosine in Java, Distance::Cosine
+          in Rust, or "Cosine" in TypeScript and REST.'
+        dot_product: 'Dot product: Distance.DOT in Python, Distance_Dot in Go, Distance.Dot in Java, Distance::Dot in
+          Rust, or "Dot" in TypeScript and REST.'
+        euclidean: 'Euclidean distance: Distance.EUCLID in Python, Distance_Euclid in Go, Distance.Euclid in Java, Distance::Euclid
+          in Rust, or "Euclid" in TypeScript and REST.'
+        manhattan: 'Manhattan distance: Distance.MANHATTAN in Python, Distance_Manhattan in Go, Distance.Manhattan in
+          Java, Distance::Manhattan in Rust, or "Manhattan" in TypeScript and REST.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: qdrant
+      values: [cosine, dot_product, euclidean, manhattan]
+      valueDescriptions:
+        cosine: 'Cosine similarity: Distance.COSINE in Python, Distance_Cosine in Go, Distance.Cosine in Java, Distance::Cosine
+          in Rust, or "Cosine" in TypeScript and REST.'
+        dot_product: 'Dot product: Distance.DOT in Python, Distance_Dot in Go, Distance.Dot in Java, Distance::Dot in
+          Rust, or "Dot" in TypeScript and REST.'
+        euclidean: 'Euclidean distance: Distance.EUCLID in Python, Distance_Euclid in Go, Distance.Euclid in Java, Distance::Euclid
+          in Rust, or "Euclid" in TypeScript and REST.'
+        manhattan: 'Manhattan distance: Distance.MANHATTAN in Python, Distance_Manhattan in Go, Distance.Manhattan in
+          Java, Distance::Manhattan in Rust, or "Manhattan" in TypeScript and REST.'
+    - field: interface.vectorType
+      targetKind: rc.vector_database
+      targetType: qdrant
+      values: [float32, float16, uint8]
+      valueDescriptions:
+        float32: 'Numbers with single precision: Datatype.FLOAT32, or "float32".'
+        float16: 'Numbers with half precision: Datatype.FLOAT16, or "float16".'
+        uint8: 'Whole numbers from 0 to 255: Datatype.UINT8, or "uint8".'
+    - field: interface.vectors[].vectorType
+      targetKind: rc.vector_database
+      targetType: qdrant
+      values: [float32, float16, uint8]
+      valueDescriptions:
+        float32: 'Numbers with single precision: Datatype.FLOAT32, or "float32".'
+        float16: 'Numbers with half precision: Datatype.FLOAT16, or "float16".'
+        uint8: 'Whole numbers from 0 to 255: Datatype.UINT8, or "uint8".'
+    - field: interface.protocol
+      targetKind: rc.vector_database
+      targetType: qdrant
+      values: [grpc, http]
+      valueDescriptions:
+        grpc: 'gRPC, port 6334 by default: prefer_grpc=True in Python, the Go, Java and Rust clients, or @qdrant/js-client-grpc.'
+        http: 'REST over HTTP, port 6333 by default: the Python client without prefer_grpc, or @qdrant/js-client-rest.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -410,9 +562,211 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-qdrant
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: qdrant
+      description: Checks the interface of a Condition of type qdrant. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: qdrant
+                description: Always qdrant.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, in VectorParams(size=1536) or
+                  VectorParamsBuilder::new(1536, ...). Leave it out if the code does not write it, for example when it
+                  only searches, or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean, manhattan]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, manhattan. Leave it out if the code does not write it. Never fill in a default of the database
+                  or the SDK.'
+              vectorType:
+                type: string
+                enum: [float32, float16, uint8]
+                description: 'The type of each number in a vector, when your code writes it. Values: float32, float16,
+                  uint8. Write it whenever the code names the number type, also when that is float32. Leave it out if
+                  the code does not write it. Sparse vectors are not a vectorType: write the capability sparse_vectors
+                  instead.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum: [cosine, dot_product, euclidean, manhattan]
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, manhattan.'
+                    vectorType:
+                      type: string
+                      enum: [float32, float16, uint8]
+                      description: 'The type of each number in this vector, when your code writes it. Values: float32,
+                        float16, uint8.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions, metric and vectorType.
+                  Do not use it together with dimensions, metric or vectorType at the top of the interface. Vector names
+                  are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors
+                  that store only their non-zero numbers), full_text_search (keyword search by the database, such as BM25),
+                  multi_tenancy (the database keeps the data of each tenant apart), integrated_embedding (the database
+                  turns text into vectors itself), multi_vector (a list of vectors for one item: each vector of the question
+                  is compared with every vector of the item, and the best matches are added up). Other values are allowed:
+                  a platform that does not know a value reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with a
+                  Qdrant Cloud address written in the code, such as one that ends in .cloud.qdrant.io. Write it even when
+                  the address itself comes from the environment. Leave it out when nothing in the code ties it to one
+                  service, for example when the code only reads an address from the environment. Lower case words joined
+                  by _. Known values: qdrant_cloud. Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment.
+              protocol:
+                type: string
+                enum: [grpc, http]
+                description: 'How your code talks to Qdrant, when the client fixes it: grpc or http. Leave it out if the
+                  code lets the environment choose.'
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+                - required: [vectors, vectorType]
+                  description: The interface has both vectors and vectorType.
+              description: vectors is not used together with dimensions, metric or vectorType at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-qdrant-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: qdrant
+      description: Checks the configuration field of a Condition of type qdrant.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as QDRANT_URL.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
-      appliesToInterfaceTypes: [pgvector]
+      appliesToInterfaceTypes: [pgvector, qdrant]
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
