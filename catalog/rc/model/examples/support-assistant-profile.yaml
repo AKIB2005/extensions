@@ -1,0 +1,49 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: support-assistant
+workload:
+  uri: https://example.com/support-assistant
+extensions:
+  - https://runtimeconditions.io/extensions/rc/model/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - name: chat-model
+    kind: rc.model
+    interface:
+      type: anthropic_messages
+      model: claude-sonnet-5-5
+      capabilities: [streaming, tool_use]
+    configuration:
+      alternatives:
+        - env:
+            - property: apiKey
+              name: ANTHROPIC_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: ANTHROPIC_BASE_URL
+        - env:
+            - property: authToken
+              name: ANTHROPIC_AUTH_TOKEN
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: ANTHROPIC_BASE_URL
+  - name: embedding-model
+    kind: rc.model
+    interface:
+      type: openai_embeddings
+      model: text-embedding-3-small
+      dimensions: 1536
+    configuration:
+      env:
+        - property: apiKey
+          name: OPENAI_API_KEY
+          sensitive: true
+          required: true
+        - property: baseUrl
+          name: OPENAI_BASE_URL
+        - property: organization
+          name: OPENAI_ORG_ID
+        - property: project
+          name: OPENAI_PROJECT_ID
