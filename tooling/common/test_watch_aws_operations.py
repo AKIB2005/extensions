@@ -93,6 +93,22 @@ class WatchTests(unittest.TestCase):
         self.model(["GetObject", "PutObject", "ListBuckets", "NewOne"])
         self.assertNotEqual(self.compare()["fingerprint"], first)
 
+    def test_operations_under_resources_are_found(self) -> None:
+        demo = "com.amazonaws.demo#"
+        shapes = {
+            demo + "Demo": {"resources": [{"target": demo + "Bucket"}]},
+            demo + "Bucket": {
+                "read": {"target": demo + "GetObject"},
+                "operations": [{"target": demo + "PutObject"}],
+                "resources": [{"target": demo + "Inventory"}, {"target": demo + "Bucket"}],
+            },
+            demo + "Inventory": {"collectionOperations": [{"target": demo + "ListBuckets"}]},
+        }
+        self.write(self.models / CONFIG["path"], json.dumps({"shapes": shapes}))
+        self.release("0.1.0", ["GetObject", "PutObject"], ["ListBuckets"])
+        result = self.compare()
+        self.assertEqual((result["theirs"], result["added"], result["removed"]), (3, [], []))
+
 
 if __name__ == "__main__":
     unittest.main()
