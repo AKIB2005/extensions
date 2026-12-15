@@ -25,6 +25,8 @@ metadata:
     - chroma: the Chroma API, on a Chroma server or on Chroma Cloud.
     - elasticsearch: Elasticsearch vector search, which Elastic Cloud also offers.
     - mongodb: MongoDB Vector Search, on MongoDB Atlas, Atlas Local or self-managed MongoDB.
+    - redis: the Redis Query Engine vector API, which Redis 8, Redis Stack, Valkey with Valkey Search and managed
+      Redis services offer.
 
     The interface can also say:
 
@@ -39,6 +41,7 @@ metadata:
     - modules: for weaviate, the Weaviate modules that the code uses, such as text2vec-openai.
     - inferenceEndpoints: for elasticsearch, the preconfigured inference endpoints that the code names, such as
       .elser-2-elasticsearch.
+    - topology: for redis, whether the client is a cluster client or a sentinel client.
 
     The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
     database, such as PGPASSWORD or PINECONE_API_KEY. It lists only the names, never the values. The platform puts
@@ -503,6 +506,43 @@ spec:
             - integrated_embedding
             - reranking
         ```
+    - name: redis
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses the Redis Query Engine vector API: FT.CREATE with a VECTOR field, FT.SEARCH with KNN,
+        FT.AGGREGATE and FT.HYBRID. It may also use Redis vector sets (VADD, VSIM). Redis 8, Redis Stack, Valkey with
+        Valkey Search, and managed Redis or Valkey services speak it. Wrappers that use this type: redisvl
+        SearchIndex, langchain_redis RedisVectorStore, LlamaIndex RedisVectorStore, Spring AI RedisVectorStore, and
+        Semantic Kernel RedisJsonCollection, RedisHashsetCollection and RedisStore.
+
+        redisvl reads REDIS_URL when the code gives neither redis_url nor a client. Semantic Kernel reads
+        REDIS_CONNECTION_STRING when the code gives no client and no connection string. The Redis clients themselves
+        read no address from the environment.
+
+        Example: a Python service that calls redis.Redis(decode_responses=True) and creates an index with
+        IndexDefinition(index_type=IndexType.JSON) and a VectorField with "TYPE": "FLOAT32", "DIM": 384 and
+        "DISTANCE_METRIC": "L2". The index reads JSON documents.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: redis
+          dimensions: 384
+          metric: euclidean
+          vectorType: float32
+          capabilities: [json_storage]
+        ```
+
+        Example: a Python service that makes RedisVectorStore(OpenAIEmbeddings(), index_name="my_index",
+        redis_url=url) from langchain-redis, with url = "redis+sentinel://sentinel1:26379,sentinel2:26379/mymaster".
+        The wrapper takes the size from the embedding model and picks a default metric, so neither is written.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: redis
+          topology: sentinel
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -925,6 +965,67 @@ spec:
       targetType: mongodb
       description: 'The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the
         region from the environment. This is rare: for example a region inside a host written in the code.'
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: redis
+      description: How many numbers each vector has, when your code writes it, as DIM in FT.CREATE or in a client, such
+        as VectorField in redis-py or Dim in go-redis, as dims in a redisvl schema, as embedding_dimensions= in langchain-redis,
+        or as .dimensions(n) in Spring AI. The 1536 of the LlamaIndex default schema is a default, so it is not written.
+        Leave it out if the code does not write it, for example when it only searches, or when the size comes from an
+        embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: redis
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean.
+        Leave it out if the code does not write it. Never fill in a default of the database or the SDK. Never write the
+        default of a wrapper, such as redisvl, langchain-redis, LlamaIndex, Spring AI or Semantic Kernel DistanceFunction.DEFAULT.'
+    - name: vectorType
+      targetKind: rc.vector_database
+      targetType: redis
+      description: 'The type of each number in a vector, when your code writes it. Values: float32, float64, float16,
+        bfloat16, int8, uint8. Write it whenever the code names the number type, also when that is float32. Leave it out
+        if the code does not write it. It is also written as datatype in a redisvl schema, or vector_datatype= in langchain-redis.
+        The vector set options NOQUANT, Q8 and BIN are compression, which is out of scope.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: redis
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions, metric and vectorType. Do not use it together
+        with dimensions, metric or vectorType at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: redis
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), full_text_search (keyword search by
+        the database, such as BM25), json_storage (the index reads JSON documents, so the server needs the JSON data type),
+        vector_sets (Redis vector sets, a separate set of commands in Redis 8). Other values are allowed: a platform that
+        does not know a value reports that it cannot meet it. hybrid_search: FT.HYBRID, or HybridQuery or AggregateHybridQuery
+        in redisvl. full_text_search: a text query on a TEXT field; a TEXT field alone does not count. json_storage: ON
+        JSON, IndexType.JSON, OnJSON, ON: ''JSON'', IndexDataType.JSON, storage_type json, RedisJsonCollection, or any
+        Spring AI RedisVectorStore. vector_sets: VADD or VSIM, such as r.vset().vadd(...) in redis-py or VAdd in go-redis.
+        Several VECTOR fields in one index go under vectors.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: redis
+      description: 'The managed service, when your code ties itself to one service. The code shows it with a host written
+        in the code: one that ends in .db.redis.io, .cloud.rlrcp.com, .cloud.redis.io, .cloud.redislabs.com or .redislabs.com
+        is redis_cloud, .redis.azure.net or .redisenterprise.cache.azure.net is azure_managed_redis, .memorydb.<region>.amazonaws.com
+        is amazon_memorydb, and .cache.amazonaws.com is amazon_elasticache. An IAM token signed with the service name
+        memorydb or elasticache also shows the service. A redis_entraid credential provider alone is not enough. Write
+        it even when the address itself comes from the environment. Leave it out when nothing in the code ties it to one
+        service, for example when the code only reads an address from the environment. Lower case words joined by _. Known
+        values: redis_cloud, azure_managed_redis, amazon_memorydb, amazon_elasticache. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: redis
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment. For example the region of an IAM signer, or a region inside a host written in the code.
+    - name: topology
+      targetKind: rc.vector_database
+      targetType: redis
+      description: 'How the Redis client reaches the server, when the client class fixes it: cluster or sentinel. Leave
+        it out for a client with one address, such as redis.Redis, NewClient or createClient. A cluster client fails on
+        a server without cluster mode.'
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -1226,6 +1327,59 @@ spec:
           BinaryVector.int8Vector, or bson.NewVector with []int8.'
         binary: 'One bit for each number, packed as a BinData vector: BinaryVectorDtype.PACKED_BIT, Binary.fromPackedBits,
           BinaryVector.packedBitVector, or bson.NewPackedBitVector.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: redis
+      values: [cosine, dot_product, euclidean]
+      valueDescriptions:
+        cosine: 'Cosine distance: DISTANCE_METRIC COSINE, distance_metric "cosine" in redisvl, DistanceMetric.COSINE in
+          Spring AI, or DistanceFunction.COSINE_SIMILARITY in Semantic Kernel.'
+        dot_product: 'Inner product, returned as 1 minus the dot product: DISTANCE_METRIC IP, "ip" in redisvl, DistanceMetric.IP
+          in Spring AI, or DistanceFunction.DOT_PROD in Semantic Kernel.'
+        euclidean: 'Squared Euclidean distance: DISTANCE_METRIC L2, "l2" in redisvl, DistanceMetric.L2 in Spring AI, or
+          DistanceFunction.EUCLIDEAN_DISTANCE in Semantic Kernel.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: redis
+      values: [cosine, dot_product, euclidean]
+      valueDescriptions:
+        cosine: 'Cosine distance: DISTANCE_METRIC COSINE, distance_metric "cosine" in redisvl, DistanceMetric.COSINE in
+          Spring AI, or DistanceFunction.COSINE_SIMILARITY in Semantic Kernel.'
+        dot_product: 'Inner product, returned as 1 minus the dot product: DISTANCE_METRIC IP, "ip" in redisvl, DistanceMetric.IP
+          in Spring AI, or DistanceFunction.DOT_PROD in Semantic Kernel.'
+        euclidean: 'Squared Euclidean distance: DISTANCE_METRIC L2, "l2" in redisvl, DistanceMetric.L2 in Spring AI, or
+          DistanceFunction.EUCLIDEAN_DISTANCE in Semantic Kernel.'
+    - field: interface.vectorType
+      targetKind: rc.vector_database
+      targetType: redis
+      values: [float32, float64, float16, bfloat16, int8, uint8]
+      valueDescriptions:
+        float32: 'Numbers with single precision: TYPE FLOAT32.'
+        float64: 'Numbers with double precision: TYPE FLOAT64.'
+        float16: 'Numbers with half precision: TYPE FLOAT16.'
+        bfloat16: 'Numbers in the bfloat16 format: TYPE BFLOAT16.'
+        int8: 'Whole numbers from -128 to 127: TYPE INT8.'
+        uint8: 'Whole numbers from 0 to 255: TYPE UINT8.'
+    - field: interface.vectors[].vectorType
+      targetKind: rc.vector_database
+      targetType: redis
+      values: [float32, float64, float16, bfloat16, int8, uint8]
+      valueDescriptions:
+        float32: 'Numbers with single precision: TYPE FLOAT32.'
+        float64: 'Numbers with double precision: TYPE FLOAT64.'
+        float16: 'Numbers with half precision: TYPE FLOAT16.'
+        bfloat16: 'Numbers in the bfloat16 format: TYPE BFLOAT16.'
+        int8: 'Whole numbers from -128 to 127: TYPE INT8.'
+        uint8: 'Whole numbers from 0 to 255: TYPE UINT8.'
+    - field: interface.topology
+      targetKind: rc.vector_database
+      targetType: redis
+      values: [cluster, sentinel]
+      valueDescriptions:
+        cluster: 'Redis Cluster: RedisCluster in redis-py, NewClusterClient in go-redis, createCluster in node-redis,
+          JedisCluster or RedisClusterClient in Jedis, or RedisClusterClient in Lettuce.'
+        sentinel: 'Redis Sentinel: Sentinel in redis-py, NewFailoverClient in go-redis, createSentinel in node-redis,
+          or a redis+sentinel:// URL.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -2945,6 +3099,221 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-redis
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: redis
+      description: Checks the interface of a Condition of type redis. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: redis
+                description: Always redis.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, as DIM in FT.CREATE or in a client,
+                  such as VectorField in redis-py or Dim in go-redis, as dims in a redisvl schema, as embedding_dimensions=
+                  in langchain-redis, or as .dimensions(n) in Spring AI. The 1536 of the LlamaIndex default schema is
+                  a default, so it is not written. Leave it out if the code does not write it, for example when it only
+                  searches, or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean. Leave it out if the code does not write it. Never fill in a default of the database or the
+                  SDK. Never write the default of a wrapper, such as redisvl, langchain-redis, LlamaIndex, Spring AI or
+                  Semantic Kernel DistanceFunction.DEFAULT.'
+              vectorType:
+                type: string
+                enum: [float32, float64, float16, bfloat16, int8, uint8]
+                description: 'The type of each number in a vector, when your code writes it. Values: float32, float64,
+                  float16, bfloat16, int8, uint8. Write it whenever the code names the number type, also when that is
+                  float32. Leave it out if the code does not write it. It is also written as datatype in a redisvl schema,
+                  or vector_datatype= in langchain-redis. The vector set options NOQUANT, Q8 and BIN are compression,
+                  which is out of scope.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum: [cosine, dot_product, euclidean]
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean.'
+                    vectorType:
+                      type: string
+                      enum: [float32, float64, float16, bfloat16, int8, uint8]
+                      description: 'The type of each number in this vector, when your code writes it. Values: float32,
+                        float64, float16, bfloat16, int8, uint8.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions, metric and vectorType.
+                  Do not use it together with dimensions, metric or vectorType at the top of the interface. Vector names
+                  are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), full_text_search (keyword
+                  search by the database, such as BM25), json_storage (the index reads JSON documents, so the server needs
+                  the JSON data type), vector_sets (Redis vector sets, a separate set of commands in Redis 8). Other values
+                  are allowed: a platform that does not know a value reports that it cannot meet it. hybrid_search: FT.HYBRID,
+                  or HybridQuery or AggregateHybridQuery in redisvl. full_text_search: a text query on a TEXT field; a
+                  TEXT field alone does not count. json_storage: ON JSON, IndexType.JSON, OnJSON, ON: ''JSON'', IndexDataType.JSON,
+                  storage_type json, RedisJsonCollection, or any Spring AI RedisVectorStore. vector_sets: VADD or VSIM,
+                  such as r.vset().vadd(...) in redis-py or VAdd in go-redis. Several VECTOR fields in one index go under
+                  vectors.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with a
+                  host written in the code: one that ends in .db.redis.io, .cloud.rlrcp.com, .cloud.redis.io, .cloud.redislabs.com
+                  or .redislabs.com is redis_cloud, .redis.azure.net or .redisenterprise.cache.azure.net is azure_managed_redis,
+                  .memorydb.<region>.amazonaws.com is amazon_memorydb, and .cache.amazonaws.com is amazon_elasticache.
+                  An IAM token signed with the service name memorydb or elasticache also shows the service. A redis_entraid
+                  credential provider alone is not enough. Write it even when the address itself comes from the environment.
+                  Leave it out when nothing in the code ties it to one service, for example when the code only reads an
+                  address from the environment. Lower case words joined by _. Known values: redis_cloud, azure_managed_redis,
+                  amazon_memorydb, amazon_elasticache. Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment. For example the region of an IAM signer, or a region inside a host
+                  written in the code.
+              topology:
+                type: string
+                enum: [cluster, sentinel]
+                description: 'How the Redis client reaches the server, when the client class fixes it: cluster or sentinel.
+                  Leave it out for a client with one address, such as redis.Redis, NewClient or createClient. A cluster
+                  client fails on a server without cluster mode.'
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+                - required: [vectors, vectorType]
+                  description: The interface has both vectors and vectorType.
+              description: vectors is not used together with dimensions, metric or vectorType at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-redis-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: redis
+      description: Checks the configuration field of a Condition of type redis.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as REDIS_URL.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
@@ -2958,5 +3327,6 @@ spec:
         - chroma
         - elasticsearch
         - mongodb
+        - redis
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
