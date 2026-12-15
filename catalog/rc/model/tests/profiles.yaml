@@ -1,0 +1,1263 @@
+# Code and the Condition that a profiler writes for it, one entry per snippet.
+# source is where the code comes from. Entries with expect: fail must be rejected.
+# test_model_extension.py checks every entry against the release.
+
+- id: R0
+  source: https://github.com/runtimeconditions/extensions/pull/115 (review comment, TS)
+  code: "new OpenAI({provider: bedrock({region: 'us-east-2', apiKey: process.env.AWS_BEARER_TOKEN_BEDROCK})}); client.responses.create({model: 'openai.gpt-5.6-terra'})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, model: openai.gpt-5.6-terra, provider: amazon_bedrock_mantle, region: us-east-2}
+    configuration:
+      env:
+        - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+        - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+
+- id: O1
+  source: https://raw.githubusercontent.com/openai/openai-python/main/README.md
+  code: "OpenAI(api_key=os.environ.get('OPENAI_API_KEY')); client.responses.create(model='gpt-6.2-sol', ...)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, model: gpt-6.2-sol}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O2
+  source: https://raw.githubusercontent.com/openai/openai-python/main/README.md
+  code: "same client; client.responses.create(model='gpt-6.2-sol', input=..., stream=True)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, model: gpt-6.2-sol, capabilities: [streaming]}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O3
+  source: https://raw.githubusercontent.com/openai/openai-node/master/examples/chat-completions/stream.ts and .../parsing.ts
+  code: "new OpenAI(); client.chat.completions.stream({model: 'gpt-6.1-terra', ...}); client.chat.completions.parse({response_format: zodResponseFormat(...)})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: gpt-6.1-terra, capabilities: [streaming, structured_output]}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O4
+  source: https://developers.openai.com/api/docs/guides/embeddings.md
+  code: "client = OpenAI(); client.embeddings.create(input=..., model='text-embedding-3-small')"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: openai_embeddings, model: text-embedding-3-small}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O4-dims
+  source: https://developers.openai.com/api/docs/guides/embeddings.md
+  code: "client = OpenAI(); client.embeddings.create(..., model='text-embedding-3-large', dimensions=1024)"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: openai_embeddings, model: text-embedding-3-large, dimensions: 1024}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O5
+  source: https://raw.githubusercontent.com/openai/openai-python/main/README.md (Amazon Bedrock); src/openai/providers/bedrock.py
+  code: "OpenAI(provider=bedrock(region='us-west-2')); client.responses.create(model='openai.gpt-5.4', ...)"
+  note: "With a provider the SDK reads no OPENAI_* variable. It reads AWS_BEARER_TOKEN_BEDROCK and AWS_BEDROCK_BASE_URL itself (bedrock.py L323, L410); without a key it signs with the AWS chain."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, model: openai.gpt-5.4, provider: amazon_bedrock_mantle, region: us-west-2}
+    configuration:
+      env:
+        - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+        - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+
+- id: O6
+  source: https://raw.githubusercontent.com/openai/openai-node/master/docs/bedrock.md
+  code: "new OpenAI({provider: bedrock({region: 'us-west-2', endpoint: 'runtime', apiKey: null})}); client.chat.completions.create({model: 'us.openai.gpt-5.6-sol', stream: true})"
+  note: "apiKey: null turns off the AWS_BEARER_TOKEN_BEDROCK fallback. The /openai/v1 path is not a Smithy operation, so there is no operations field."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: us.openai.gpt-5.6-sol, provider: amazon_bedrock_runtime, region: us-west-2, capabilities: [streaming]}
+    configuration:
+      env:
+        - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+
+- id: O7
+  source: https://raw.githubusercontent.com/openai/openai-go/main/examples/bedrock-runtime/main.go
+  code: "bedrock.Config{Endpoint: EndpointRuntime, AWSRegion: os.Getenv('AWS_REGION')}; BEDROCK_AUTH '' or 'sigv4' -> unset AWS_BEARER_TOKEN_BEDROCK, 'bearer' -> config.APIKey = os.Getenv('AWS_BEARER_TOKEN_BEDROCK'); model := os.Getenv('BEDROCK_MODEL'); Responses.New or Responses.NewStreaming when BEDROCK_STREAM == '1'"
+  note: "Both call paths are in the code, so streaming is listed (union of paths). BEDROCK_STREAM picks a code path, not a way to reach the model, so it is not listed."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, provider: amazon_bedrock_runtime, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - env:
+            - {property: model, name: BEDROCK_MODEL, required: true}
+            - {property: region, name: AWS_REGION}
+            - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+        - env:
+            - {property: model, name: BEDROCK_MODEL, required: true}
+            - {property: region, name: AWS_REGION}
+            - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+            - {property: selector, name: BEDROCK_AUTH, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true, required: true}
+
+- id: O8
+  source: https://raw.githubusercontent.com/openai/openai-java/main/bedrock.md
+  code: "BedrockOpenAIOkHttpClient.builder().endpoint(BedrockEndpoint.RUNTIME).awsRegion('us-east-1').build(); client.chat().completions().create(... .model('us.openai.gpt-5.6-sol'))"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: us.openai.gpt-5.6-sol, provider: amazon_bedrock_runtime, region: us-east-1}
+    configuration:
+      env:
+        - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+        - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+
+- id: O9a
+  source: https://raw.githubusercontent.com/openai/openai-python/main/README.md (Microsoft Azure)
+  code: "OpenAI(api_key=os.environ['AZURE_OPENAI_API_KEY'], base_url='https://example-endpoint.openai.azure.com/openai/v1/'); client.responses.create(model='deployment-name', ...)"
+  note: "The resource host in the URL is not copied. model is an Azure deployment name. OPENAI_ORG_ID and OPENAI_PROJECT_ID are not listed because the code fixes a non-OpenAI address."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, model: deployment-name, provider: azure_openai}
+    configuration:
+      env:
+        - {property: apiKey, name: AZURE_OPENAI_API_KEY, sensitive: true, required: true}
+
+- id: O9b
+  source: https://raw.githubusercontent.com/openai/openai-node/master/docs/azure.md
+  code: "app reads AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_DEPLOYMENT and throws if missing; new OpenAI({baseURL: endpoint + '/openai/v1/', apiKey: getBearerTokenProvider(new DefaultAzureCredential(), 'https://ai.azure.com/.default')}); client.responses.create({model: deployment})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, provider: azure_openai}
+    configuration:
+      env:
+        - {property: endpoint, name: AZURE_OPENAI_ENDPOINT, required: true}
+        - {property: model, name: AZURE_OPENAI_DEPLOYMENT, required: true}
+
+- id: O9c
+  source: https://raw.githubusercontent.com/openai/openai-node/master/docs/azure.md; src/azure.ts
+  code: "new AzureOpenAI({azureADTokenProvider, apiVersion: '2024-10-01-preview'}); client.chat.completions.create({model: 'gpt-4o', ...}). SDK: baseURL from OPENAI_BASE_URL, else endpoint from AZURE_OPENAI_ENDPOINT."
+  note: "AZURE_OPENAI_API_KEY is read, but setting it together with a token provider throws, so it is not listed."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: gpt-4o, provider: azure_openai}
+    configuration:
+      alternatives:
+        - env:
+            - {property: endpoint, name: AZURE_OPENAI_ENDPOINT, required: true}
+        - env:
+            - {property: baseUrl, name: OPENAI_BASE_URL, required: true}
+
+- id: O9d
+  source: https://raw.githubusercontent.com/openai/openai-go/main/examples/azure/main.go
+  code: "apiKey := os.Getenv('AZURE_OPENAI_API_KEY'); endpoint, apiVersion, deployment from flag.String; openai.NewClient(azure.WithEndpoint(*endpoint, *apiVersion), azure.WithAPIKey(apiKey)); client.Responses.New(ctx, ...{Model: *deploymentName})"
+  note: "The example calls Responses.New. Endpoint, version and deployment come from CLI flags, which configuration cannot show."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, provider: azure_openai}
+    configuration:
+      env:
+        - {property: apiKey, name: AZURE_OPENAI_API_KEY, sensitive: true, required: true}
+
+- id: O9e
+  source: https://raw.githubusercontent.com/openai/openai-java/main/README.md (Microsoft Azure)
+  code: "OpenAIOkHttpClient.builder().fromEnv().credential(BearerTokenCredential.create(...DefaultAzureCredential...)).build()"
+  note: "UNVERIFIED: the README shows no call, so the type is assumed; and whether fromEnv still reads AZURE_OPENAI_KEY when a credential is set was not checked."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, provider: azure_openai}
+    configuration:
+      env:
+        - {property: baseUrl, name: OPENAI_BASE_URL, required: true}
+
+- id: O10-vllm
+  source: https://raw.githubusercontent.com/vllm-project/vllm/main/docs/serving/online_serving/openai_compatible_server.md
+  code: "OpenAI(base_url='http://localhost:8000/v1', api_key='token-abc123'); client.chat.completions.create(model='NousResearch/Meta-Llama-3-8B-Instruct', ...)"
+  note: "No provider: localhost names no service, and the local server need cannot be said today."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: NousResearch/Meta-Llama-3-8B-Instruct}
+
+- id: O10-ollama-local
+  source: https://raw.githubusercontent.com/ollama/ollama/main/docs/api/openai-compatibility.mdx
+  code: "OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama'); client.chat.completions.create(model='gpt-oss:20b', ...)"
+  note: "Same as O10-vllm: no provider for localhost."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: 'gpt-oss:20b'}
+
+- id: O10-ollama-cloud
+  source: https://raw.githubusercontent.com/ollama/ollama/main/docs/api/openai-compatibility.mdx
+  code: "OpenAI(base_url='https://ollama.com/v1', api_key=os.environ['OLLAMA_API_KEY'])"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, provider: ollama}
+    configuration:
+      env:
+        - {property: apiKey, name: OLLAMA_API_KEY, sensitive: true, required: true}
+
+- id: O11-go
+  source: https://raw.githubusercontent.com/openai/openai-go/main/README.md
+  code: "client := openai.NewClient() // defaults to os.LookupEnv('OPENAI_API_KEY'); client.Responses.NewStreaming(ctx, ...)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, capabilities: [streaming]}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O11-java
+  source: https://raw.githubusercontent.com/openai/openai-java/main/README.md; ClientOptions.kt L776-823
+  code: "OpenAIOkHttpClient.fromEnv(); client.responses().create(...) and createStreaming(...). SDK reads OPENAI_API_KEY or AZURE_OPENAI_KEY (throws if both), OPENAI_BASE_URL, OPENAI_ORG_ID, OPENAI_PROJECT_ID."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - env:
+            - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: OPENAI_BASE_URL}
+            - {property: organization, name: OPENAI_ORG_ID}
+            - {property: project, name: OPENAI_PROJECT_ID}
+        - provider: azure_openai
+          env:
+            - {property: apiKey, name: AZURE_OPENAI_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: OPENAI_BASE_URL, required: true}
+            - {property: organization, name: OPENAI_ORG_ID}
+            - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O12
+  source: https://raw.githubusercontent.com/openai/openai-python/main/src/openai/providers/vertex.py
+  code: "UNVERIFIED usage: OpenAI(provider=vertex()); client.responses.create(...). vertex() falls back to GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION; auth by Google ADC."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses, provider: google_vertex_ai}
+    configuration:
+      env:
+        - {property: project, name: GOOGLE_CLOUD_PROJECT, required: true}
+        - {property: region, name: GOOGLE_CLOUD_LOCATION, required: true}
+
+- id: O13-realtime
+  source: https://raw.githubusercontent.com/openai/openai-python/main/README.md (L386)
+  code: "client = AsyncOpenAI(); async with client.realtime.connect(model='gpt-realtime-2') as connection: ..."
+  condition:
+    name: voice
+    kind: rc.model
+    interface: {type: openai_realtime, model: gpt-realtime-2}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: O14-batch
+  source: written for these tests
+  code: "client.files.create(file=..., purpose='batch'); client.batches.create(input_file_id=..., endpoint='/v1/chat/completions', completion_window='24h')"
+  note: "The batch file holds Chat Completions requests, so the type is the shape of those requests; batch is how they are sent."
+  condition:
+    name: nightly-summaries
+    kind: rc.model
+    interface: {type: openai_chat_completions, capabilities: [batch]}
+
+- id: O15-web-search
+  source: written for these tests
+  code: "client.responses.create(model='gpt-6.2-sol', tools=[{'type': 'web_search'}], input=...)"
+  note: "A hosted tool, not a function that the code defines, so it is not tool_use."
+  condition:
+    name: researcher
+    kind: rc.model
+    interface: {type: openai_responses, model: gpt-6.2-sol, capabilities: [web_search]}
+
+# ---------------- Anthropic SDKs ----------------
+- id: A1
+  source: https://github.com/anthropics/anthropic-sdk-python/blob/main/README.md; src/anthropic/_client.py
+  code: "Anthropic(api_key=os.environ.get('ANTHROPIC_API_KEY')); client.messages.create(model='claude-opus-5-5', ...)"
+  note: "The SDK takes either an API key or a bearer token (ANTHROPIC_AUTH_TOKEN). Each is a complete set, so they are alternatives."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, model: claude-opus-5-5}
+    configuration:
+      alternatives:
+        - env:
+            - {property: apiKey, name: ANTHROPIC_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+        - env:
+            - {property: authToken, name: ANTHROPIC_AUTH_TOKEN, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+
+- id: A2
+  source: https://github.com/anthropics/anthropic-sdk-python/blob/main/helpers.md
+  code: "client = Anthropic(); with client.messages.stream(model='claude-sonnet-5-5', ...) as stream: ..."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, model: claude-sonnet-5-5, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - env:
+            - {property: apiKey, name: ANTHROPIC_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+        - env:
+            - {property: authToken, name: ANTHROPIC_AUTH_TOKEN, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+
+- id: A3
+  source: https://github.com/anthropics/anthropic-sdk-typescript/blob/main/examples/streaming.ts
+  code: "const client = new Anthropic(); client.messages.stream({...})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - env:
+            - {property: apiKey, name: ANTHROPIC_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+        - env:
+            - {property: authToken, name: ANTHROPIC_AUTH_TOKEN, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+
+- id: A4
+  source: https://github.com/anthropics/anthropic-sdk-typescript/blob/main/helpers.md
+  code: "client.messages.parse({model: 'claude-sonnet-5-5', output_config: {format: zodOutputFormat(...)}})"
+  note: "The snippet does not show how the client is made, so there is no configuration."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, model: claude-sonnet-5-5, capabilities: [structured_output]}
+
+- id: A5-py
+  source: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock; src/anthropic/lib/bedrock/_client.py
+  code: "AnthropicBedrock(aws_region='us-west-2'); client.messages.create(model='global.anthropic.claude-opus-4-6-v1', ...). SDK sends POST /model/{model}/invoke."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface:
+      type: anthropic_messages
+      model: global.anthropic.claude-opus-4-6-v1
+      provider: amazon_bedrock_runtime
+      region: us-west-2
+      operations: [{name: InvokeModel}]
+    configuration:
+      env:
+        - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+        - {property: baseUrl, name: ANTHROPIC_BEDROCK_BASE_URL}
+
+- id: A5-ts
+  source: https://github.com/anthropics/anthropic-sdk-typescript/blob/main/packages/bedrock-sdk/README.md; packages/bedrock-sdk/src/client.ts
+  code: "const client = new AnthropicBedrock(); client.messages.create({model: 'global.anthropic.claude-sonnet-5-5', ...}). SDK reads AWS_REGION (default us-east-1)."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface:
+      type: anthropic_messages
+      model: global.anthropic.claude-sonnet-5-5
+      provider: amazon_bedrock_runtime
+      operations: [{name: InvokeModel}]
+    configuration:
+      env:
+        - {property: region, name: AWS_REGION}
+        - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+        - {property: baseUrl, name: ANTHROPIC_BEDROCK_BASE_URL}
+
+- id: A5-boto3
+  source: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock
+  code: "bedrock = boto3.client(service_name='bedrock-runtime'); bedrock.invoke_model(body=json.dumps({'anthropic_version': 'bedrock-2023-05-31', 'max_tokens': 256, 'messages': [...]}), modelId='global.anthropic.claude-opus-5-5')"
+  note: "The code builds a Messages body, so the type is anthropic_messages. Region and credentials come from the AWS SDK chain and are not listed."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface:
+      type: anthropic_messages
+      model: global.anthropic.claude-opus-5-5
+      provider: amazon_bedrock_runtime
+      operations: [{name: InvokeModel}]
+
+- id: A6-py
+  source: https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai; src/anthropic/lib/vertex/_client.py
+  code: "AnthropicVertex(project_id='MY_PROJECT_ID', region='global'); client.messages.create(model='claude-opus-5-5', ...). SDK sends :rawPredict."
+  note: "The project ID is not copied. Vertex has no pinned operation list, so rawPredict is not written."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, model: claude-opus-5-5, provider: google_vertex_ai, region: global}
+    configuration:
+      env:
+        - {property: baseUrl, name: ANTHROPIC_VERTEX_BASE_URL}
+
+- id: A6-ts
+  source: https://github.com/anthropics/anthropic-sdk-typescript/blob/main/packages/vertex-sdk/README.md
+  code: "const client = new AnthropicVertex(); // reads CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID"
+  note: "UNVERIFIED whether the project falls back to the ADC project; marked required as the README implies."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, provider: google_vertex_ai}
+    configuration:
+      env:
+        - {property: region, name: CLOUD_ML_REGION, required: true}
+        - {property: project, name: ANTHROPIC_VERTEX_PROJECT_ID, required: true}
+        - {property: baseUrl, name: ANTHROPIC_VERTEX_BASE_URL}
+
+- id: A6-vertex-stream
+  source: https://platform.claude.com/docs/en/build-with-claude/claude-on-vertex-ai (pattern), written for these tests
+  code: "AnthropicVertex(region='us-east5', project_id=os.environ['GCP_PROJECT']).messages.stream(model='claude-sonnet-5-5', tools=[...])"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, model: claude-sonnet-5-5, provider: google_vertex_ai, region: us-east5, capabilities: [streaming, tool_use]}
+    configuration:
+      env:
+        - {property: project, name: GCP_PROJECT, required: true}
+        - {property: baseUrl, name: ANTHROPIC_VERTEX_BASE_URL}
+
+- id: A7-mantle
+  source: https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/src/anthropic/lib/bedrock/_mantle.py (L42, L141-151); lib/aws/_credentials.py (L82-90)
+  code: "UNVERIFIED usage: client = AnthropicBedrockMantle(); client.messages.create(...)"
+  note: "Region or base URL is required; the key is optional (SigV4 fallback) and is read from AWS_BEARER_TOKEN_BEDROCK, then ANTHROPIC_AWS_API_KEY."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, provider: amazon_bedrock_mantle}
+    configuration:
+      alternatives:
+        - env:
+            - {property: region, name: AWS_REGION, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: apiKey, name: ANTHROPIC_AWS_API_KEY, sensitive: true}
+        - env:
+            - {property: region, name: AWS_DEFAULT_REGION, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: apiKey, name: ANTHROPIC_AWS_API_KEY, sensitive: true}
+        - env:
+            - {property: baseUrl, name: ANTHROPIC_BEDROCK_MANTLE_BASE_URL, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: apiKey, name: ANTHROPIC_AWS_API_KEY, sensitive: true}
+
+- id: A7-aws
+  source: https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/src/anthropic/lib/aws/_client.py (L81, L96); lib/aws/_credentials.py
+  code: "UNVERIFIED usage: client = AnthropicAWS(); client.messages.create(...)"
+  note: "Region and workspace ID raise when missing. Whether ANTHROPIC_AWS_BASE_URL alone can replace the region was not checked."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, provider: anthropic_aws}
+    configuration:
+      alternatives:
+        - env:
+            - {property: region, name: AWS_REGION, required: true}
+            - {property: workspace, name: ANTHROPIC_AWS_WORKSPACE_ID, required: true}
+            - {property: apiKey, name: ANTHROPIC_AWS_API_KEY, sensitive: true}
+            - {property: baseUrl, name: ANTHROPIC_AWS_BASE_URL}
+        - env:
+            - {property: region, name: AWS_DEFAULT_REGION, required: true}
+            - {property: workspace, name: ANTHROPIC_AWS_WORKSPACE_ID, required: true}
+            - {property: apiKey, name: ANTHROPIC_AWS_API_KEY, sensitive: true}
+            - {property: baseUrl, name: ANTHROPIC_AWS_BASE_URL}
+
+- id: A7-foundry
+  source: https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/src/anthropic/lib/foundry.py
+  code: "UNVERIFIED usage: client = AnthropicFoundry(); env ANTHROPIC_FOUNDRY_API_KEY, ANTHROPIC_FOUNDRY_RESOURCE, ANTHROPIC_FOUNDRY_BASE_URL"
+  note: "UNVERIFIED which of these raise when missing; resource and base URL are treated as two ways to give the address."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, provider: microsoft_foundry}
+    configuration:
+      alternatives:
+        - env:
+            - {property: resource, name: ANTHROPIC_FOUNDRY_RESOURCE, required: true}
+            - {property: apiKey, name: ANTHROPIC_FOUNDRY_API_KEY, sensitive: true}
+        - env:
+            - {property: baseUrl, name: ANTHROPIC_FOUNDRY_BASE_URL, required: true}
+            - {property: apiKey, name: ANTHROPIC_FOUNDRY_API_KEY, sensitive: true}
+
+- id: A7-gcloud
+  source: https://raw.githubusercontent.com/anthropics/anthropic-sdk-python/main/src/anthropic/lib/google_cloud/_client.py
+  code: "AnthropicGoogleCloud(); env ANTHROPIC_GOOGLE_CLOUD_LOCATION (default global), ANTHROPIC_GOOGLE_CLOUD_PROJECT then GOOGLE_CLOUD_PROJECT, ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID, ANTHROPIC_GOOGLE_CLOUD_BASE_URL"
+  note: "UNVERIFIED which variables raise when missing, so none is marked required."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, provider: anthropic_google_cloud}
+    configuration:
+      env:
+        - {property: region, name: ANTHROPIC_GOOGLE_CLOUD_LOCATION}
+        - {property: project, name: ANTHROPIC_GOOGLE_CLOUD_PROJECT}
+        - {property: project, name: GOOGLE_CLOUD_PROJECT}
+        - {property: workspace, name: ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID}
+        - {property: baseUrl, name: ANTHROPIC_GOOGLE_CLOUD_BASE_URL}
+
+- id: A8
+  source: https://platform.claude.com/docs/en/api/openai-sdk
+  code: "OpenAI(api_key=os.environ.get('ANTHROPIC_API_KEY'), base_url='https://api.anthropic.com/v1/'); client.chat.completions.create(model='claude-opus-5-5', ...)"
+  note: "If ANTHROPIC_API_KEY is unset the OpenAI SDK reads OPENAI_API_KEY, so each name is a complete set."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: claude-opus-5-5, provider: anthropic}
+    configuration:
+      alternatives:
+        - env:
+            - {property: apiKey, name: ANTHROPIC_API_KEY, sensitive: true, required: true}
+        - env:
+            - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+
+- id: A9-computer-use
+  source: written for these tests
+  code: "client.beta.messages.create(model=..., tools=[{'type': 'computer_20250124', ...}], betas=['computer-use-2025-01-24'])"
+  condition:
+    name: operator
+    kind: rc.model
+    interface: {type: anthropic_messages, capabilities: [computer_use]}
+
+- id: A10-batch
+  source: written for these tests
+  code: "client.messages.batches.create(requests=[...])"
+  condition:
+    name: nightly-summaries
+    kind: rc.model
+    interface: {type: anthropic_messages, capabilities: [batch]}
+
+- id: A11-two-models
+  source: written for these tests
+  code: "model = 'claude-opus-5-5' if hard else 'claude-haiku-4-5'; client.messages.create(model=model, ...)"
+  note: "One Condition per literal model. model stays a single string."
+  conditions:
+    - name: assistant-claude-opus-5-5
+      kind: rc.model
+      interface: {type: anthropic_messages, model: claude-opus-5-5}
+    - name: assistant-claude-haiku-4-5
+      kind: rc.model
+      interface: {type: anthropic_messages, model: claude-haiku-4-5}
+
+# ---------------- Google Gen AI SDKs ----------------
+- id: G1a
+  source: https://github.com/googleapis/python-genai/blob/main/README.md; google/genai/_api_client.py L1135-1150, L1310
+  code: "client = genai.Client(api_key='GEMINI_API_KEY')  (no vertexai/enterprise argument, so the SDK still reads the switch variables)"
+  note: "The key is in the code. The switch can still move the code to Vertex AI express mode, so each switch name is its own set."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content}
+    configuration:
+      alternatives:
+        - provider: google_gemini_api
+          env:
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_ENTERPRISE, required: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_VERTEXAI, required: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+
+- id: G1b
+  source: https://github.com/googleapis/python-genai/blob/main/README.md
+  code: "client = genai.Client(enterprise=True, project='your-project-id', location='global')"
+  note: "The project ID is not copied."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content, provider: google_vertex_ai, region: global}
+    configuration:
+      env:
+        - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+        - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+
+- id: G1c
+  source: https://github.com/googleapis/python-genai/blob/main/README.md; google/genai/_api_client.py L175-177, L1135-1300
+  code: "client = genai.Client()  with everything from env; client.models.generate_content(...)"
+  note: "Gemini API: GOOGLE_API_KEY or GEMINI_API_KEY (each a set). Vertex AI: the switch is required; project falls back to ADC and location to global, so both are optional; a key in Vertex mode gives express mode."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content}
+    configuration:
+      alternatives:
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_ENTERPRISE, required: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_VERTEXAI, required: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+
+- id: G2-generate
+  source: https://github.com/googleapis/python-genai/blob/main/README.md
+  code: "client.models.generate_content_stream(model='gemini-4-hydrogen', config=GenerateContentConfig(tools=[fn], response_mime_type='application/json', response_json_schema=...))"
+  note: "Client construction is not in this snippet, so there is no configuration."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content, model: gemini-4-hydrogen, capabilities: [streaming, tool_use, structured_output]}
+
+- id: G2-embed
+  source: https://github.com/googleapis/python-genai/blob/main/README.md
+  code: "client.models.embed_content(model='gemini-embedding-2', contents=..., config=EmbedContentConfig(output_dimensionality=10))"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: gemini_embed_content, model: gemini-embedding-2, dimensions: 10}
+
+- id: G2-embed-image
+  source: written for these tests
+  code: "client.models.embed_content(model='gemini-embedding-2', contents=[types.Part.from_bytes(data=image, mime_type='image/png')])"
+  note: "UNVERIFIED that gemini-embedding-2 takes pictures. The schema now allows capabilities on every embedding type."
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: gemini_embed_content, model: gemini-embedding-2, capabilities: [vision]}
+
+- id: G3
+  source: https://github.com/googleapis/js-genai/blob/main/README.md; src/node/node_client.ts L61-62, L274-275, L342-353, L407-411
+  code: "const ai = new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY}); ai.models.generateContentStream({model: 'gemini-3.8-flash', ...})"
+  note: "If GEMINI_API_KEY is unset the SDK reads GOOGLE_API_KEY, then GEMINI_API_KEY. UNVERIFIED: how the JS SDK weighs a key against project and location in Vertex mode."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content, model: gemini-3.8-flash, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_ENTERPRISE, required: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_VERTEXAI, required: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+
+- id: G4-gemini
+  source: https://github.com/googleapis/go-genai/blob/main/README.md
+  code: "genai.NewClient(ctx, &genai.ClientConfig{APIKey: os.Getenv('GEMINI_API_KEY'), Backend: genai.BackendGeminiAPI})"
+  note: "Only the app read is listed; which variables the Go SDK itself reads was not checked."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content, provider: google_gemini_api}
+    configuration:
+      env:
+        - {property: apiKey, name: GEMINI_API_KEY, sensitive: true, required: true}
+
+- id: G4-vertex
+  source: https://github.com/googleapis/go-genai/blob/main/README.md
+  code: "genai.NewClient(ctx, &genai.ClientConfig{Project: project, Location: 'us-central1', Backend: genai.BackendEnterprise})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_generate_content, provider: google_vertex_ai, region: us-central1}
+
+- id: G5
+  source: https://aistudio.google.com/docs/openai
+  code: "OpenAI(api_key='GEMINI_API_KEY', base_url='https://generativelanguage.googleapis.com/v1beta/openai/'); client.chat.completions.create(...)"
+  note: "Model names on the page were not checked, so model is left out."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, provider: google_gemini_api}
+
+- id: G6-interactions
+  source: https://github.com/googleapis/python-genai/blob/main/README.md (Quickstart (Interactions API), L111-175)
+  code: "client = genai.Client(); stream = client.interactions.create(model='gemini-4-hydrogen', input=..., stream=True)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: gemini_interactions, model: gemini-4-hydrogen, capabilities: [streaming]}
+    configuration:
+      alternatives:
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_gemini_api
+          env:
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: GOOGLE_GEMINI_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_ENTERPRISE, required: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+        - provider: google_vertex_ai
+          env:
+            - {property: selector, name: GOOGLE_GENAI_USE_VERTEXAI, required: true}
+            - {property: project, name: GOOGLE_CLOUD_PROJECT}
+            - {property: region, name: GOOGLE_CLOUD_LOCATION}
+            - {property: apiKey, name: GOOGLE_API_KEY, sensitive: true}
+            - {property: apiKey, name: GEMINI_API_KEY, sensitive: true}
+            - {property: baseUrl, name: GOOGLE_VERTEX_BASE_URL}
+            - {property: apiVersion, name: GOOGLE_GENAI_API_VERSION}
+
+- id: G7-batch-vertex
+  source: https://github.com/googleapis/python-genai/blob/main/README.md (Batch prediction, L2412)
+  code: "genai.Client(enterprise=True, ...).batches.create(model='gemini-4-hydrogen', src='bq://my-project.ds.table')"
+  note: "The BigQuery table is a separate requirement that needs its own extension; rc/model does not describe it."
+  condition:
+    name: nightly-summaries
+    kind: rc.model
+    interface: {type: gemini_generate_content, model: gemini-4-hydrogen, provider: google_vertex_ai, capabilities: [batch]}
+
+- id: G8-openai-compat-vertex
+  source: written for these tests
+  code: "OpenAI(base_url=f'https://aiplatform.googleapis.com/v1/projects/{os.environ[\"GOOGLE_CLOUD_PROJECT\"]}/locations/global/endpoints/openapi', api_key=creds.token); chat.completions.create(model='google/gemini-2.5-flash')"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: google/gemini-2.5-flash, provider: google_vertex_ai, region: global}
+    configuration:
+      env:
+        - {property: project, name: GOOGLE_CLOUD_PROJECT, required: true}
+
+# ---------------- AWS SDKs, bedrock-runtime ----------------
+- id: B1
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-runtime_example_bedrock-runtime_Converse_AnthropicClaude_section.html
+  code: "boto3.client('bedrock-runtime', region_name='us-east-1').converse(modelId='us.anthropic.claude-haiku-4-5-20251001-v1:0', ...)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, model: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', region: us-east-1, operations: [{name: Converse}]}
+
+- id: B2
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-runtime_example_bedrock-runtime_ConverseStream_AnthropicClaude_section.html
+  code: "converse_stream(...) in boto3 / ConverseStreamCommand in JS v3 / converseStream in Java; region us-east-1 in the code"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, region: us-east-1, capabilities: [streaming], operations: [{name: ConverseStream}]}
+
+- id: B3
+  source: https://raw.githubusercontent.com/awsdocs/aws-doc-sdk-examples/main/gov2/bedrock-runtime/hello/hello.go
+  code: "region := flag.String('region', 'us-east-1', ...); config.LoadDefaultConfig(ctx, config.WithRegion(*region)); client.Converse(ctx, &bedrockruntime.ConverseInput{ModelId: 'global.anthropic.claude-haiku-4-5-20251001-v1:0'})"
+  note: "The region comes from a CLI flag; the default can be changed, so the code does not fix it."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, model: 'global.anthropic.claude-haiku-4-5-20251001-v1:0', operations: [{name: Converse}]}
+
+- id: B4
+  source: https://raw.githubusercontent.com/awsdocs/aws-doc-sdk-examples/main/javascriptv3/example_code/bedrock-runtime/models/amazonNovaText/converse-with-tool.js
+  code: "new BedrockRuntimeClient({region: 'us-east-1'}); client.send(new ConverseCommand({modelId: 'amazon.nova-lite-v1:0', toolConfig}))"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, model: 'amazon.nova-lite-v1:0', region: us-east-1, capabilities: [tool_use], operations: [{name: Converse}]}
+
+- id: B5-py
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-titan-embed-text.html
+  code: "boto3.client('bedrock-runtime', region_name='us-east-1').invoke_model(modelId='amazon.titan-embed-text-v2:0', body=json.dumps({'inputText': ...})); reads response['embedding']"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: bedrock_invoke_embeddings, model: 'amazon.titan-embed-text-v2:0', region: us-east-1, bodyFormat: titan_embed_text, operations: [{name: InvokeModel}]}
+
+- id: B5-java
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-runtime_example_bedrock-runtime_InvokeModelWithResponseStream_TitanTextEmbeddings_section.html
+  code: "BedrockRuntimeClient.builder().region(Region.US_WEST_2); invokeModel(modelId 'amazon.titan-embed-text-v2:0', body {inputText, dimensions: 512, normalize: true})"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: bedrock_invoke_embeddings, model: 'amazon.titan-embed-text-v2:0', region: us-west-2, bodyFormat: titan_embed_text, dimensions: 512, operations: [{name: InvokeModel}]}
+
+- id: B6-v3
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-embed-v3.html
+  code: "boto3.client('bedrock-runtime', region_name='us-east-1').invoke_model(modelId='cohere.embed-english-v3', body={'texts', 'input_type', 'embedding_types'})"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: bedrock_invoke_embeddings, model: cohere.embed-english-v3, region: us-east-1, bodyFormat: cohere_embed, operations: [{name: InvokeModel}]}
+
+- id: B6-v4-images
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-embed-v4.html
+  code: "invoke_model(modelId='cohere.embed-v4:0', body={'input_type', 'images': [...], 'output_dimension': 1024})"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: bedrock_invoke_embeddings, model: 'cohere.embed-v4:0', bodyFormat: cohere_embed, dimensions: 1024, capabilities: [vision], operations: [{name: InvokeModel}]}
+
+- id: B7
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html
+  code: "os.environ['AWS_BEARER_TOKEN_BEDROCK'] = '${api-key}'; boto3.client('bedrock-runtime', region_name='us-east-1').converse(modelId='us.anthropic.claude-sonnet-4-6', ...)"
+  note: "The code sets the key itself, so it is not an input."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, model: us.anthropic.claude-sonnet-4-6, region: us-east-1, operations: [{name: Converse}]}
+
+- id: B8
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html; botocore configprovider.py, handlers.py
+  code: "boto3.client('bedrock-runtime').converse(...)  with no region in the code"
+  note: "Region and credentials (also AWS_BEARER_TOKEN_BEDROCK) come from the AWS SDK's own chain, which also reads files and metadata services, so nothing is listed."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, operations: [{name: Converse}]}
+
+- id: B9-stream
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api.html
+  code: "brt.invoke_model_with_response_stream(modelId='anthropic.claude-v2', body=json.dumps({'prompt': '\\n\\nHuman: ...', 'max_tokens_to_sample': 4000}))"
+  note: "Legacy Text Completions body: no type of its own, so bedrock_invoke."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_invoke, model: anthropic.claude-v2, bodyFormat: anthropic_text_completions, capabilities: [streaming], operations: [{name: InvokeModelWithResponseStream}]}
+
+- id: B9-titan-text
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api.html
+  code: "invoke_model(body={'inputText', 'textGenerationConfig'}); reads results[0].outputText"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_invoke, bodyFormat: titan_text, operations: [{name: InvokeModel}]}
+
+- id: B9-nova
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api.html
+  code: "invoke_model(body={'messages', 'inferenceConfig': {'maxTokens'}})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_invoke, bodyFormat: nova, operations: [{name: InvokeModel}]}
+
+- id: B9-gpt-oss
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-api.html
+  code: "invoke_model(modelId=..., body={'messages', 'max_tokens', 'temperature'}, serviceTier='priority')"
+  note: "The body is the Chat Completions shape, so the type is openai_chat_completions. serviceTier is left out."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, provider: amazon_bedrock_runtime, operations: [{name: InvokeModel}]}
+
+- id: B9-mistral
+  source: written for these tests
+  code: "invoke_model(modelId='mistral.mistral-large-2407-v1:0', body={'prompt': ..., 'max_tokens': ...})"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_invoke, model: 'mistral.mistral-large-2407-v1:0', bodyFormat: mistral_text, operations: [{name: InvokeModel}]}
+
+- id: B10-runtime
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html
+  code: "OpenAI(base_url='https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1', api_key=os.environ.get('OPENAI_API_KEY')); client.chat.completions.create(model='openai.gpt-oss-120b-1:0', ...)"
+  note: "Region comes from the host in the literal URL. OPENAI_API_KEY holds a Bedrock API key here."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: 'openai.gpt-oss-120b-1:0', provider: amazon_bedrock_runtime, region: us-east-1}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+
+- id: B10-mantle-env
+  source: https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html
+  code: "OpenAI()  with OPENAI_BASE_URL=https://bedrock-mantle.<region>.api.aws/v1 set outside the code; stream=True"
+  note: "Nothing in the code says Bedrock; the platform chose it. The profile must not say Bedrock."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, capabilities: [streaming]}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+
+- id: B11-counttokens
+  source: https://github.com/aws/api-models-aws/blob/main/models/bedrock-runtime/service/2023-09-30/bedrock-runtime-2023-09-30.json (CountTokens)
+  code: "rt.count_tokens(modelId=..., input={'converse': {...}}); rt.converse(...)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, operations: [{name: Converse}, {name: CountTokens}]}
+
+- id: B12-guardrail
+  source: https://github.com/aws/api-models-aws/blob/main/models/bedrock-runtime/service/2023-09-30/bedrock-runtime-2023-09-30.json (ApplyGuardrail)
+  code: "rt.apply_guardrail(guardrailIdentifier=..., guardrailVersion='1', source='INPUT', content=[...]); rt.converse(...)"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, operations: [{name: Converse}, {name: ApplyGuardrail}]}
+
+- id: B13-bidi
+  source: https://github.com/aws/api-models-aws/blob/main/models/bedrock-runtime/service/2023-09-30/bedrock-runtime-2023-09-30.json (InvokeModelWithBidirectionalStream)
+  code: "client.invoke_model_with_bidirectional_stream(modelId='amazon.nova-sonic-v1:0', ...)"
+  condition:
+    name: voice
+    kind: rc.model
+    interface: {type: bedrock_invoke, model: 'amazon.nova-sonic-v1:0', bodyFormat: nova_sonic, capabilities: [audio_input, streaming], operations: [{name: InvokeModelWithBidirectionalStream}]}
+
+- id: B14-batch-records
+  source: written for these tests
+  code: "boto3.client('bedrock').create_model_invocation_job(modelId=..., roleArn=..., inputDataConfig={'s3InputDataConfig': ...})  with Nova bodies in the records"
+  note: "Partial: the batch job is a control-plane call (service bedrock, not bedrock-runtime) and needs S3 and an IAM role. The Condition says only what model the records need. See section 7."
+  condition:
+    name: nightly-summaries
+    kind: rc.model
+    interface: {type: bedrock_invoke, bodyFormat: nova, capabilities: [batch], operations: [{name: InvokeModel}]}
+
+- id: B15-arn-model
+  source: written for these tests
+  code: "converse(modelId='arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123')"
+  note: "Accepted; the ARN holds an account ID."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, model: 'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123', operations: [{name: Converse}]}
+
+# ---------------- Code that picks the service at run time ----------------
+- id: SW1
+  source: written for these tests; OpenAI Python bedrock provider env reads from src/openai/providers/bedrock.py L323-357, L410, L475
+  code: "if os.environ.get('USE_BEDROCK'): client = OpenAI(provider=bedrock()) else: client = OpenAI(); client.responses.create(model=os.environ['LLM_MODEL'], ...)"
+  note: "Bedrock needs a region (AWS_REGION or AWS_DEFAULT_REGION), or a base URL plus a key; each is a set."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_responses}
+    configuration:
+      alternatives:
+        - env:
+            - {property: model, name: LLM_MODEL, required: true}
+            - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: OPENAI_BASE_URL}
+            - {property: organization, name: OPENAI_ORG_ID}
+            - {property: project, name: OPENAI_PROJECT_ID}
+        - provider: amazon_bedrock_mantle
+          env:
+            - {property: model, name: LLM_MODEL, required: true}
+            - {property: selector, name: USE_BEDROCK, required: true}
+            - {property: region, name: AWS_REGION, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+        - provider: amazon_bedrock_mantle
+          env:
+            - {property: model, name: LLM_MODEL, required: true}
+            - {property: selector, name: USE_BEDROCK, required: true}
+            - {property: region, name: AWS_DEFAULT_REGION, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: baseUrl, name: AWS_BEDROCK_BASE_URL}
+        - provider: amazon_bedrock_mantle
+          env:
+            - {property: model, name: LLM_MODEL, required: true}
+            - {property: selector, name: USE_BEDROCK, required: true}
+            - {property: baseUrl, name: AWS_BEDROCK_BASE_URL, required: true}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true, required: true}
+
+- id: SW2
+  source: written for these tests; AnthropicBedrock env reads from src/anthropic/lib/bedrock/_client.py
+  code: "client = AnthropicBedrock() if os.getenv('USE_BEDROCK') else Anthropic(); client.messages.create(model=os.environ['MODEL'], ...)"
+  note: "Both clients send the Messages shape, so this is one Condition. operations applies to the Bedrock list only. Python AnthropicBedrock falls back to the boto3 region, so the region is optional."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: anthropic_messages, operations: [{name: InvokeModel}]}
+    configuration:
+      alternatives:
+        - provider: anthropic
+          env:
+            - {property: model, name: MODEL, required: true}
+            - {property: apiKey, name: ANTHROPIC_API_KEY, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+        - provider: anthropic
+          env:
+            - {property: model, name: MODEL, required: true}
+            - {property: authToken, name: ANTHROPIC_AUTH_TOKEN, sensitive: true, required: true}
+            - {property: baseUrl, name: ANTHROPIC_BASE_URL}
+        - provider: amazon_bedrock_runtime
+          env:
+            - {property: model, name: MODEL, required: true}
+            - {property: selector, name: USE_BEDROCK, required: true}
+            - {property: region, name: AWS_REGION}
+            - {property: region, name: AWS_DEFAULT_REGION}
+            - {property: apiKey, name: AWS_BEARER_TOKEN_BEDROCK, sensitive: true}
+            - {property: baseUrl, name: ANTHROPIC_BEDROCK_BASE_URL}
+
+# ---------------- Other SDKs and wire APIs ----------------
+- id: L1-ollama-chat
+  source: https://raw.githubusercontent.com/ollama/ollama-python/main/README.md (L189); ollama/_client.py L114-119
+  code: "import ollama; ollama.chat(model='gemma4', messages=[{'role': 'user', 'content': 'Why is the sky blue?'}])"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: ollama_chat, model: gemma4}
+    configuration:
+      env:
+        - {property: baseUrl, name: OLLAMA_HOST}
+        - {property: apiKey, name: OLLAMA_API_KEY, sensitive: true}
+
+- id: L2-ollama-embed
+  source: https://raw.githubusercontent.com/ollama/ollama-python/main/README.md (L243)
+  code: "ollama.embed(model='gemma4', input='The sky is blue because of rayleigh scattering')"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: ollama_embed, model: gemma4}
+    configuration:
+      env:
+        - {property: baseUrl, name: OLLAMA_HOST}
+        - {property: apiKey, name: OLLAMA_API_KEY, sensitive: true}
+
+- id: L3-mistral
+  source: written for these tests
+  code: "Mistral(api_key=os.environ['MISTRAL_API_KEY']).chat.complete(model='mistral-large-latest', messages=[...])  -> POST /v1/chat/completions"
+  note: "UNVERIFIED that every request and answer field matches the OpenAI Chat Completions shape."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: mistral-large-latest, provider: mistral}
+    configuration:
+      env:
+        - {property: apiKey, name: MISTRAL_API_KEY, sensitive: true, required: true}
+
+- id: L4-azure-ai-inference
+  source: written for these tests
+  code: "ChatCompletionsClient(endpoint=os.environ['AZURE_AI_ENDPOINT'], credential=AzureKeyCredential(os.environ['AZURE_AI_KEY'])).complete(model='DeepSeek-R1', ...)"
+  note: "UNVERIFIED that the Azure AI Model Inference shape matches Chat Completions in every field."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: DeepSeek-R1, provider: microsoft_foundry}
+    configuration:
+      env:
+        - {property: endpoint, name: AZURE_AI_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_AI_KEY, sensitive: true, required: true}
+
+- id: L5-azure-python
+  source: written for these tests; src/openai/lib/azure.py
+  code: "AzureOpenAI(api_version='2024-10-21', azure_endpoint=os.environ['AZURE_OPENAI_ENDPOINT']); client.chat.completions.create(model='gpt4o-prod', tools=[...])  # SDK reads AZURE_OPENAI_API_KEY or AZURE_OPENAI_AD_TOKEN"
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: openai_chat_completions, model: gpt4o-prod, provider: azure_openai, capabilities: [tool_use]}
+    configuration:
+      alternatives:
+        - env:
+            - {property: endpoint, name: AZURE_OPENAI_ENDPOINT, required: true}
+            - {property: apiKey, name: AZURE_OPENAI_API_KEY, sensitive: true, required: true}
+        - env:
+            - {property: endpoint, name: AZURE_OPENAI_ENDPOINT, required: true}
+            - {property: authToken, name: AZURE_OPENAI_AD_TOKEN, sensitive: true, required: true}
+
+- id: L6-vllm-embed
+  source: written for these tests
+  code: "OpenAI(base_url='http://localhost:8000/v1', api_key='x').embeddings.create(model='BAAI/bge-m3', ...)"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: openai_embeddings, model: BAAI/bge-m3}
+
+- id: L7-embed-dims-env
+  source: written for these tests
+  code: "client = OpenAI(); client.embeddings.create(model='text-embedding-3-large', dimensions=int(os.environ['EMBED_DIM']))"
+  condition:
+    name: embedder
+    kind: rc.model
+    interface: {type: openai_embeddings, model: text-embedding-3-large}
+    configuration:
+      env:
+        - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+        - {property: baseUrl, name: OPENAI_BASE_URL}
+        - {property: organization, name: OPENAI_ORG_ID}
+        - {property: project, name: OPENAI_PROJECT_ID}
+        - {property: dimensions, name: EMBED_DIM, required: true}
+
+- id: L8-shared-client
+  source: written for these tests
+  code: "client = OpenAI(); client.responses.create(model='gpt-6.2-sol'); client.embeddings.create(model='text-embedding-3-small')"
+  conditions:
+    - name: chat
+      kind: rc.model
+      interface: {type: openai_responses, model: gpt-6.2-sol}
+      configuration:
+        env:
+          - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+          - {property: baseUrl, name: OPENAI_BASE_URL}
+    - name: embed
+      kind: rc.model
+      interface: {type: openai_embeddings, model: text-embedding-3-small}
+      configuration:
+        env:
+          - {property: apiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+          - {property: baseUrl, name: OPENAI_BASE_URL}
+
+- id: L9-java-sysprop
+  source: written for these tests; aws-sdk-java-v2 EnvironmentTokenSystemSettingsClass.java
+  code: "BedrockRuntimeClient.create().converse(...)  # SDK reads system property aws.bearerTokenBedrock or env AWS_BEARER_TOKEN_BEDROCK"
+  note: "Part of the AWS SDK's own credential chain, so not listed."
+  condition:
+    name: assistant
+    kind: rc.model
+    interface: {type: bedrock_converse, operations: [{name: Converse}]}
+
+# ---------------- Negative cases: the extension must reject these ----------------
+- id: X01-no-operations
+  expect: fail
+  reason: "bedrock_* types require operations"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse}}
+- id: X02-converse-on-invoke
+  expect: fail
+  reason: "Converse is not an operation of bedrock_invoke"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_invoke, operations: [{name: Converse}]}}
+- id: X03-extra-key-in-operation
+  expect: fail
+  reason: "operation entries are closed"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse, operations: [{name: Converse, stream: true}]}}
+- id: X04-property-not-camel
+  expect: fail
+  reason: "property must be camelCase"
+  condition: {name: a, kind: rc.model, interface: {type: openai_responses}, configuration: {env: [{property: API_KEY, name: OPENAI_API_KEY}]}}
+- id: X05-env-and-alternatives
+  expect: fail
+  reason: "env XOR alternatives"
+  condition: {name: a, kind: rc.model, interface: {type: openai_responses}, configuration: {env: [{property: apiKey, name: A}], alternatives: [{env: [{property: apiKey, name: B}]}, {env: [{property: apiKey, name: C}]}]}}
+- id: X06-one-alternative
+  expect: fail
+  reason: "alternatives needs two or more lists"
+  condition: {name: a, kind: rc.model, interface: {type: openai_responses}, configuration: {alternatives: [{env: [{property: apiKey, name: A}]}]}}
+- id: X07-value-in-env
+  expect: fail
+  reason: "names only, never values"
+  condition: {name: a, kind: rc.model, interface: {type: openai_responses}, configuration: {env: [{property: apiKey, name: A, value: secret}]}}
+- id: X08-dimensions-zero
+  expect: fail
+  reason: "dimensions >= 1"
+  condition: {name: a, kind: rc.model, interface: {type: openai_embeddings, dimensions: 0}}
+- id: X09-provider-on-bedrock-type
+  expect: fail
+  reason: "bedrock_* types already name the service; provider is not declared for them (rc-cli interface-field scope)"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse, provider: amazon_bedrock_runtime, operations: [{name: Converse}]}}
+- id: X10-operations-on-responses
+  expect: fail
+  reason: "openai_responses has no bedrock-runtime Smithy operation"
+  condition: {name: a, kind: rc.model, interface: {type: openai_responses, operations: [{name: InvokeModel}]}}
+- id: X11-provider-twice
+  expect: fail
+  reason: "provider is said on the interface or on the alternatives, not both"
+  condition: {name: a, kind: rc.model, interface: {type: gemini_generate_content, provider: google_vertex_ai}, configuration: {alternatives: [{provider: google_gemini_api, env: [{property: apiKey, name: GOOGLE_API_KEY}]}, {env: [{property: apiKey, name: GEMINI_API_KEY}]}]}}
+- id: X12-rawpredict
+  expect: fail
+  reason: "operations names come only from the pinned bedrock-runtime model"
+  condition: {name: a, kind: rc.model, interface: {type: anthropic_messages, provider: google_vertex_ai, operations: [{name: rawPredict}]}}
+- id: X13-model-list
+  expect: fail
+  reason: "model is one string; two literal models are two Conditions"
+  condition: {name: a, kind: rc.model, interface: {type: anthropic_messages, model: [claude-opus-5-5, claude-haiku-4-5]}}
+- id: X14-sysprop-as-env
+  expect: fail
+  reason: "a Java system property is not an environment variable name"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse, operations: [{name: Converse}]}, configuration: {env: [{property: apiKey, name: aws.bearerTokenBedrock}]}}
+- id: X15-bodyformat-on-converse
+  expect: fail
+  reason: "bodyFormat is only declared for the Invoke types"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse, bodyFormat: nova, operations: [{name: Converse}]}}
+- id: X16-alt-provider-on-bedrock
+  expect: fail
+  reason: "alternatives items on bedrock_* types take no provider"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_converse, operations: [{name: Converse}]}, configuration: {alternatives: [{provider: x, env: [{property: region, name: A}]}, {env: [{property: region, name: B}]}]}}
+- id: X17-minctx-on-embeddings
+  expect: fail
+  reason: "minContextTokens is only declared for text types"
+  condition: {name: a, kind: rc.model, interface: {type: openai_embeddings, minContextTokens: 1000}}
+- id: X18-unknown-type
+  expect: fail
+  reason: "no interface type for a router; the profiler must emit no Condition"
+  condition: {name: a, kind: rc.model, interface: {type: litellm}}
+- id: X19-messages-body-as-bodyformat
+  expect: fail
+  reason: "a Messages body is written as type anthropic_messages, not as a bodyFormat (one way to say it)"
+  condition: {name: a, kind: rc.model, interface: {type: bedrock_invoke, bodyFormat: anthropic_messages, operations: [{name: InvokeModel}]}}

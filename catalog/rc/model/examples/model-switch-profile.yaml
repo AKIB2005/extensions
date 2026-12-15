@@ -1,0 +1,56 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: model-switch
+workload:
+  uri: https://example.com/model-switch
+extensions:
+  - https://runtimeconditions.io/extensions/rc/model/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - name: assistant
+    kind: rc.model
+    interface:
+      type: anthropic_messages
+      operations:
+        - name: InvokeModel
+    configuration:
+      alternatives:
+        - provider: anthropic
+          env:
+            - property: model
+              name: MODEL
+              required: true
+            - property: apiKey
+              name: ANTHROPIC_API_KEY
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: ANTHROPIC_BASE_URL
+        - provider: anthropic
+          env:
+            - property: model
+              name: MODEL
+              required: true
+            - property: authToken
+              name: ANTHROPIC_AUTH_TOKEN
+              sensitive: true
+              required: true
+            - property: baseUrl
+              name: ANTHROPIC_BASE_URL
+        - provider: amazon_bedrock_runtime
+          env:
+            - property: model
+              name: MODEL
+              required: true
+            - property: selector
+              name: USE_BEDROCK
+              required: true
+            - property: region
+              name: AWS_REGION
+            - property: region
+              name: AWS_DEFAULT_REGION
+            - property: apiKey
+              name: AWS_BEARER_TOKEN_BEDROCK
+              sensitive: true
+            - property: baseUrl
+              name: ANTHROPIC_BEDROCK_BASE_URL

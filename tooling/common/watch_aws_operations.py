@@ -62,9 +62,29 @@ def extension_operations(definition: dict, kind: str) -> set[str]:
     }
 
 
+LIFECYCLE = ("create", "put", "read", "update", "delete", "list")
+
+
 def model_operations(model: dict, service_shape: str) -> set[str]:
-    service = model["shapes"][service_shape]
-    return {operation["target"].split("#", 1)[1] for operation in service.get("operations", [])}
+    """Every operation of the service, also the ones that a Smithy model attaches to resources.
+
+    Some services, such as bedrock-runtime, list no operations on the service itself: all of them sit
+    under resources, as operations, collectionOperations, lifecycle operations, or in nested resources.
+    """
+    shapes = model["shapes"]
+    found: set[str] = set()
+    pending, seen = [service_shape], set()
+    while pending:
+        shape_id = pending.pop()
+        if shape_id in seen:
+            continue
+        seen.add(shape_id)
+        shape = shapes[shape_id]
+        targets = [entry["target"] for key in ("operations", "collectionOperations") for entry in shape.get(key, [])]
+        targets += [shape[key]["target"] for key in LIFECYCLE if key in shape]
+        found.update(target.split("#", 1)[1] for target in targets)
+        pending += [entry["target"] for entry in shape.get("resources", [])]
+    return found
 
 
 def model_revision(models_root: Path, path: str) -> str:
