@@ -1,0 +1,8 @@
+# The AWS model that the Amazon Bedrock Runtime operations in this extension
+# follow. A daily check (.github/workflows/aws-model-watch.yml) compares the
+# operations in this model with the operations in the newest release under
+# releases/, and opens an issue when AWS adds or removes one.
+repository: aws/api-models-aws
+path: models/bedrock-runtime/service/2023-09-30/bedrock-runtime-2023-09-30.json
+serviceShape: com.amazonaws.bedrockruntime#AmazonBedrockFrontendService
+kind: rc.model
