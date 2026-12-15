@@ -1,0 +1,1759 @@
+# Code and the Condition that a profiler writes for it, one entry per snippet.
+# source is where the code comes from. code is a short summary of what the code does.
+# Entries with expect: fail must be rejected, and reason says why.
+# Code that runs the store inside the process (Chroma PersistentClient, Qdrant ":memory:", Milvus Lite .db files,
+# embedded Weaviate) gets no Condition, so it has no entry here.
+
+# ---------------- pgvector ----------------
+- id: PG01-sql-readme
+  source: https://github.com/pgvector/pgvector/blob/master/README.md#L58-L76
+  code: "CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(3)); SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5"
+  note: "Plain SQL with no driver, so there is no configuration. The <-> operator is Euclidean distance. The vector column type keeps single precision numbers, so vectorType is float32."
+  condition:
+    name: items
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 3, metric: euclidean, vectorType: float32}
+
+- id: PG02-psycopg-openai
+  source: https://github.com/pgvector/pgvector-python/blob/master/examples/openai/example.py#L6-L32
+  code: "psycopg.connect(dbname='pgvector_example'); CREATE TABLE documents (..., embedding vector(1536)); SELECT content FROM documents ORDER BY embedding <=> %s LIMIT 5"
+  note: "The database name is in the code, so PGDATABASE is not listed. libpq reads the other settings from PG* variables."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 1536, metric: cosine, vectorType: float32}
+    configuration:
+      env:
+        - {property: host, name: PGHOST}
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG03-psycopg-halfvec
+  source: https://github.com/pgvector/pgvector-python/blob/master/examples/openai/halfvec.py#L6-L33
+  code: "psycopg.connect(dbname='pgvector_example'); CREATE TABLE documents (..., embedding halfvec(3072)); CREATE INDEX ... USING hnsw (embedding halfvec_cosine_ops); ORDER BY embedding <=> %s"
+  note: "halfvec keeps each number in half precision, so vectorType is float16. The index type hnsw is out of scope."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 3072, metric: cosine, vectorType: float16}
+    configuration:
+      env:
+        - {property: host, name: PGHOST}
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG04-psycopg-sparsevec
+  source: https://github.com/pgvector/pgvector-python/blob/master/examples/sparse_search/example.py#L11-L52
+  code: "psycopg.connect(dbname='pgvector_example'); CREATE TABLE documents (..., embedding sparsevec(30522)); ORDER BY embedding <#> %s"
+  note: "sparsevec is not a vectorType, so the code gets the capability sparse_vectors. The number in sparsevec(30522) is the size of the vector. <#> is inner product."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 30522, metric: dot_product, capabilities: [sparse_vectors]}
+    configuration:
+      env:
+        - {property: host, name: PGHOST}
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG05-psycopg-hybrid-rrf
+  source: https://github.com/pgvector/pgvector-python/blob/master/examples/hybrid_search/rrf.py#L5-L44
+  code: "psycopg.connect(dbname='pgvector_example'); embedding vector(384); GIN index on to_tsvector('english', content); RRF over ORDER BY embedding <=> ... and ts_rank_cd(...)"
+  note: "Hybrid search here is Postgres full-text search next to a vector operator, all in SQL. Postgres does that itself, so hybrid_search is not written for pgvector."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 384, metric: cosine, vectorType: float32}
+    configuration:
+      env:
+        - {property: host, name: PGHOST}
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG06-pgx-cohere-bit
+  source: https://github.com/pgvector/pgvector-go/blob/master/examples/cohere/main.go#L16-L68
+  code: "apiKey := os.Getenv(\"CO_API_KEY\"); pgx.Connect(ctx, \"postgres://localhost/pgvector_example\"); CREATE TABLE documents (..., embedding bit(2048)); ORDER BY embedding <~> $1"
+  note: "Host and database are in the URL. pgx reads PGPORT, PGUSER and PGPASSWORD for the parts the URL leaves out (pgconn/config.go parseEnvSettings). CO_API_KEY is for the Cohere embedding API, not for the database."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 2048, metric: hamming, vectorType: binary}
+    configuration:
+      env:
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG07-node-pg-several-columns
+  source: https://github.com/pgvector/pgvector-node/blob/master/tests/pg.test.js#L8-L33
+  code: "new pg.Client({database: 'pgvector_node_test'}); CREATE TABLE pg_items (..., embedding vector(3), half_embedding halfvec(3), binary_embedding bit(3), sparse_embedding sparsevec(3)); ORDER BY embedding <-> $1; CREATE INDEX ... (embedding vector_l2_ops)"
+  note: "Each row keeps several vectors, so they go under vectors. Only the vector column has a metric in the code. The sparsevec column is not a vectorType: it shows as the capability sparse_vectors."
+  condition:
+    name: items
+    kind: rc.vector_database
+    interface:
+      type: pgvector
+      vectors:
+        - {dimensions: 3, metric: euclidean, vectorType: float32}
+        - {dimensions: 3, vectorType: float16}
+        - {dimensions: 3, vectorType: binary}
+      capabilities: [sparse_vectors]
+    configuration:
+      env:
+        - {property: host, name: PGHOST}
+        - {property: port, name: PGPORT}
+        - {property: user, name: PGUSER}
+        - {property: password, name: PGPASSWORD, sensitive: true}
+
+- id: PG08-llamaindex-pgvectorstore-halfvec
+  source: https://github.com/run-llama/llama_index/blob/500475545686335e9eaae639caea78f4cab5c1d2/llama-index-integrations/vector_stores/llama-index-vector-stores-postgres/llama_index/vector_stores/postgres/base.py#L239-L253
+  code: "PGVectorStore.from_params(database='vector_db', host='localhost', password='password', port=5432, user='postgres', table_name=..., embed_dim=1536, use_halfvec=True)"
+  note: "A LlamaIndex wrapper for pgvector, so the type is pgvector. All connection settings are in the code. The wrapper has no setting for the metric: it always sorts by cosine_distance (base.py L806), so the metric is cosine."
+  condition:
+    name: essays
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 1536, metric: cosine, vectorType: float16}
+
+- id: PG09-llamaindex-azure-postgres
+  source: https://github.com/run-llama/llama_index/blob/500475545686335e9eaae639caea78f4cab5c1d2/llama-index-integrations/vector_stores/llama-index-vector-stores-azurepostgresql/README.md#L52-L65
+  code: "AzurePGVectorStore.from_params(database='postgres', host='<your-host>.postgres.database.azure.com', port=5432, embed_dim=1536, pg_diskann_kwargs={'pg_diskann_operator_class': 'vector_cosine_ops', ...})"
+  note: "The host name ends in .postgres.database.azure.com, so the code fixes the managed service. DiskANN is an index choice and is out of scope. The code does not show how it gets the user and password, so there is no configuration."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 1536, metric: cosine, provider: azure_database_for_postgresql}
+
+- id: PG10-langchain-pgvectorstore
+  source: https://github.com/langchain-ai/langchain-postgres/blob/de0b07cec8b7439b408f46df3b5c53ceb15e52e8/README.md#L46-L95
+  code: "PGEngine.from_connection_string(url='postgresql+psycopg://langchain:langchain@localhost:6024/langchain'); VECTOR_SIZE = 768; engine.init_vectorstore_table(..., vector_size=VECTOR_SIZE); PGVectorStore.create_sync(..., hybrid_search_config=HybridSearchConfig(fusion_function=reciprocal_rank_fusion))"
+  note: "A LangChain wrapper for pgvector, so the type is pgvector. The metric is not written, so it is left out. The hybrid search uses Postgres full-text search, so hybrid_search is not written."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 768}
+
+- id: PG11-langchainjs-pgvectorstore
+  source: https://github.com/langchain-ai/langchainjs/blob/a24bdae1b050587e40f74037bc4cae7159c3b989/libs/providers/langchain-pgvector/src/vectorstores.ts#L144-L165
+  code: "PGVectorStore.initialize(embeddings, {postgresConnectionOptions: {host: '127.0.0.1', port: 5433, user: 'myuser', password: 'ChangeMe', database: 'api'}, tableName: 'testlangchainjs', distanceStrategy: 'cosine'})"
+  note: "All connection settings are in the code, and node-postgres reads PG* only for settings that the code leaves out. No size is written."
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pgvector, metric: cosine}
+
+- id: PG12-spring-ai-pgvector-bean
+  source: https://github.com/spring-projects/spring-ai/blob/c63573860c4d3037d5aee531af98da07ff6c7af0/spring-ai-docs/src/main/antora/modules/ROOT/pages/integrations/vector-stores/pgvector.adoc#L238-L252
+  code: "@Bean VectorStore vectorStore(JdbcTemplate jdbcTemplate, EmbeddingModel embeddingModel) { return PgVectorStore.builder(jdbcTemplate, embeddingModel).dimensions(1536).distanceType(COSINE_DISTANCE).indexType(HNSW)...build(); }"
+  note: "The code makes a PgVectorStore itself, so the type is pgvector. The JdbcTemplate comes from elsewhere, and pgjdbc reads no PG* variables, so there is no configuration."
+  condition:
+    name: vector-store
+    kind: rc.vector_database
+    interface: {type: pgvector, dimensions: 1536, metric: cosine}
+
+- id: PG13-readme-binary-quantize-rerank
+  source: https://github.com/pgvector/pgvector/blob/0deb5b5be26c07d5189ccf0a0246e3a2f1f002ab/README.md#L536-L552
+  code: "CREATE INDEX ON items USING hnsw ((binary_quantize(embedding)::bit(3)) bit_hamming_ops); SELECT * FROM (SELECT * FROM items ORDER BY binary_quantize(embedding)::bit(3) <~> binary_quantize('[1,-2,3]') LIMIT 20) ORDER BY embedding <=> '[1,-2,3]' LIMIT 5"
+  note: "The queries on the embedding column use two metrics: Hamming on the quantized bits, then cosine for the re-rank. So metric is left out. bit(3) is an expression, not a column type, and the column type is not shown, so there is no vectorType and no dimensions."
+  condition:
+    name: items
+    kind: rc.vector_database
+    interface: {type: pgvector}
+
+# ---------------- qdrant ----------------
+- id: QD01-python-cloud
+  source: https://github.com/qdrant/qdrant-client/blob/master/README.md#L101-L108 and https://github.com/qdrant/qdrant-client/blob/master/README.md#L194-L202
+  code: "QdrantClient(url='https://xxxxxx-xxxxx-xxxxx-xxxx-xxxxxxxxx.us-east.aws.cloud.qdrant.io:6333', api_key='<your-api-key>'); client.create_collection(..., vectors_config=VectorParams(size=100, distance=Distance.COSINE))"
+  note: "The address ends in .cloud.qdrant.io. The Python client uses HTTP because prefer_grpc is not set. The API key is a literal in the code, so there is no configuration. The part us-east.aws in the host is not a full region name, so region is left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 100, metric: cosine, provider: qdrant_cloud, protocol: http}
+
+- id: QD02-js-basic
+  source: https://github.com/qdrant/qdrant-js/blob/master/examples/node-js-basic/index.js#L1-L25
+  code: "import {QdrantClient} from '@qdrant/qdrant-js'; new QdrantClient({url: 'http://127.0.0.1:6333'}); client.createCollection(name, {vectors: {size: 4, distance: 'Cosine'}, replication_factor: 2})"
+  note: "@qdrant/qdrant-js exports the REST client (packages/qdrant-js/src/index.ts), so the protocol is http. replication_factor is out of scope."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 4, metric: cosine, protocol: http}
+
+- id: QD03-go-cloud
+  source: https://github.com/qdrant/go-client/blob/master/README.md#L59-L66 and https://github.com/qdrant/go-client/blob/master/README.md#L83-L89
+  code: "qdrant.NewClient(&qdrant.Config{Host: 'xyz-example.eu-central.aws.cloud.qdrant.io', Port: 6334, APIKey: '<your-api-key>', UseTLS: true}); client.CreateCollection(..., VectorsConfig: qdrant.NewVectorsConfig(&qdrant.VectorParams{Size: 4, Distance: qdrant.Distance_Cosine}))"
+  note: "The Go client talks gRPC only."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 4, metric: cosine, provider: qdrant_cloud, protocol: grpc}
+
+- id: QD04-java-local-grpc
+  source: https://github.com/qdrant/java-client/blob/master/README.md#L73 and https://github.com/qdrant/java-client/blob/master/README.md#L123-L127
+  code: "new QdrantClient(QdrantGrpcClient.newBuilder(\"localhost\").build()); client.createCollectionAsync(name, VectorParams.newBuilder().setDistance(Distance.Cosine).setSize(4).build())"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 4, metric: cosine, protocol: grpc}
+
+- id: QD05-python-named-vectors
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/create-collection/named-vectors/python.py#L3-L12
+  code: "QdrantClient(url='http://localhost:6333'); create_collection(..., vectors_config={'image': VectorParams(size=4, distance=Distance.DOT), 'text': VectorParams(size=5, distance=Distance.COSINE)}, sparse_vectors_config={'text-sparse': SparseVectorParams()})"
+  note: "Each named vector has its own size and metric, so they go under vectors. Vector names are not written. The sparse vector has no size and no metric: it shows as sparse_vectors."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface:
+      type: qdrant
+      protocol: http
+      vectors:
+        - {dimensions: 4, metric: dot_product}
+        - {dimensions: 5, metric: cosine}
+      capabilities: [sparse_vectors]
+
+- id: QD06-python-uint8
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/create-collection/datatype-uint8/python.py#L3-L12
+  code: "QdrantClient(url='http://localhost:6333'); create_collection(..., vectors_config=VectorParams(size=1024, distance=Distance.COSINE, datatype=Datatype.UINT8))"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 1024, metric: cosine, vectorType: uint8, protocol: http}
+
+- id: QD07-python-float16-and-sparse
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/create-collection/datatype-float16-sparse-and-dense/python.py#L3-L17
+  code: "QdrantClient(url='http://localhost:6333'); create_collection(..., vectors_config=VectorParams(size=128, distance=Distance.COSINE, datatype=Datatype.FLOAT16), sparse_vectors_config={'text': SparseVectorParams(index=SparseIndexParams(datatype=Datatype.FLOAT16))})"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 128, metric: cosine, vectorType: float16, protocol: http, capabilities: [sparse_vectors]}
+
+- id: QD08-python-multivector
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/create-collection/with-multivector/python.py#L4-L15
+  code: "QdrantClient(url='http://localhost:6333'); create_collection(..., vectors_config=VectorParams(size=128, distance=Distance.COSINE, multivector_config=MultiVectorConfig(comparator=MultiVectorComparator.MAX_SIM)))"
+  note: "Each point keeps a list of vectors that are compared with MAX_SIM (late interaction), so the code uses multi_vector."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 128, metric: cosine, protocol: http, capabilities: [multi_vector]}
+
+- id: QD09-python-hybrid-query-only
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/query-points/hybrid-rrf-sparse/_server/python.py#L3-L21
+  code: "QdrantClient(url='http://localhost:6333'); client.query_points(..., prefetch=[Prefetch(query=SparseVector(...), using='sparse'), Prefetch(query=[0.01, 0.45, 0.67], using='dense')], query=RrfQuery(rrf=Rrf()))"
+  note: "Query-only code. The length of a query vector is not a size that the code fixes, so dimensions and metric are left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, protocol: http, capabilities: [hybrid_search, sparse_vectors]}
+
+- id: QD10-python-tenant-index
+  source: https://github.com/qdrant/landing_page/blob/master/qdrant-landing/content/documentation/headless/snippets/create-payload-index/with-group-id-as-tenant/python.py#L1-L12
+  code: "QdrantClient(url='http://localhost:6333'); client.create_payload_index(..., field_name='group_id', field_schema=KeywordIndexParams(type=KeywordIndexType.KEYWORD, is_tenant=True))"
+  note: "is_tenant=True keeps the data of each tenant apart. The tenant values are data, not part of the Condition."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, protocol: http, capabilities: [multi_tenancy]}
+
+- id: QD11-rust-cloud-env-key
+  source: https://github.com/qdrant/rust-client/blob/master/README.md#L183-L188 and https://github.com/qdrant/rust-client/blob/master/src/lib.rs#L16-L18
+  code: "Qdrant::from_url(\"http://xxxxxxxxxx.eu-central.aws.cloud.qdrant.io:6334\").api_key(std::env::var(\"QDRANT_API_KEY\")).build(); client.create_collection(CreateCollectionBuilder::new(...).vectors_config(VectorParamsBuilder::new(512, Distance::Cosine)))"
+  note: "The code reads QDRANT_API_KEY itself. The Qdrant client reads no variable."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: qdrant, dimensions: 512, metric: cosine, provider: qdrant_cloud, protocol: grpc}
+    configuration:
+      env:
+        - {property: apiKey, name: QDRANT_API_KEY, sensitive: true}
+
+# ---------------- pinecone ----------------
+- id: PC01-python-readme
+  source: https://github.com/pinecone-io/python-sdk/blob/main/README.md#L23-L57
+  code: "Pinecone(api_key='your-api-key'); pc.indexes.create(..., schema={'fields': {'your_vector': {'type': 'dense_vector', 'dimension': 3, 'metric': 'cosine'}}}, deployment={'deployment_type': 'managed', 'cloud': 'aws', 'region': 'us-east-1'}); index.documents.upsert(namespace='movies-en', ...)"
+  note: "The key is a literal, so PINECONE_API_KEY is not read. The SDK still reads PINECONE_CONTROLLER_HOST because no host is given (pinecone/_internal/config.py L416-L418)."
+  condition:
+    name: movies
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 3, metric: cosine, cloud: aws, region: us-east-1, capabilities: [namespaces]}
+    configuration:
+      env:
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC02-python-dense-sparse-text
+  source: https://github.com/pinecone-io/python-sdk/blob/main/docs/guides/concepts.md#L22-L36
+  code: "pc = Pinecone(); pc.indexes.create(..., schema={'fields': {'your_vector': {'type': 'dense_vector', 'dimension': 1024, 'metric': 'cosine'}, 'keywords': {'type': 'sparse_vector'}, 'body': {'type': 'string', 'full_text_search': {...}}}}, deployment={'cloud': 'aws', 'region': 'us-east-1', ...})"
+  note: "Pinecone() with no key reads PINECONE_API_KEY, and the Python SDK stops with an error without it."
+  condition:
+    name: articles
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 1024, metric: cosine, cloud: aws, region: us-east-1, capabilities: [sparse_vectors, full_text_search]}
+    configuration:
+      env:
+        - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC03-python-legacy-hybrid
+  source: https://docs.pinecone.io/guides/legacy/vectors-api/hybrid-search-single-index.md (page lines 52-71 and 533-540)
+  code: "PineconeGRPC(api_key='YOUR_API_KEY'); pc.create_index(name=..., vector_type='dense', dimension=1024, metric='dotproduct', spec=ServerlessSpec(cloud='aws', region='us-east-1')); index.query(namespace='example-namespace', top_k=10, vector=hdense, sparse_vector=hsparse)"
+  note: "metric 'dotproduct' is dot_product. A query with both a dense and a sparse vector is hybrid search."
+  condition:
+    name: hybrid-index
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 1024, metric: dot_product, cloud: aws, region: us-east-1, capabilities: [hybrid_search, sparse_vectors, namespaces]}
+    configuration:
+      env:
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC04-python-integrated-embedding
+  source: https://github.com/pinecone-io/python-sdk/blob/main/docs/how-to/integrated-records.md#L24-L34
+  code: "Pinecone(api_key='your-api-key'); pc.indexes.create_for_model(name='semantic-search', cloud='aws', region='us-east-1', embed={'model': 'multilingual-e5-large', 'field_map': {'text': 'chunk_text'}})"
+  note: "Pinecone makes the vectors with the named model. The code shows no size and no metric, so they are left out."
+  condition:
+    name: semantic-search
+    kind: rc.vector_database
+    interface: {type: pinecone, cloud: aws, region: us-east-1, capabilities: [integrated_embedding]}
+    configuration:
+      env:
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC05-ts-readme-key-in-code
+  source: https://github.com/pinecone-io/pinecone-ts-client/blob/main/README.md#L136-L183
+  code: "new Pinecone({apiKey: 'YOUR_API_KEY'}); pc.indexes.create({name: 'example-index', schema: {fields: {_values: {type: 'dense_vector', dimension: 8, metric: 'cosine'}}}, deployment: {deploymentType: 'managed', cloud: 'aws', region: 'us-east-1'}})"
+  note: "The TypeScript SDK reads no variable when the code passes an options object (src/pinecone.ts L128-L131), so there is no configuration."
+  condition:
+    name: example-index
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 8, metric: cosine, cloud: aws, region: us-east-1}
+
+- id: PC06-ts-integrated-namespace
+  source: https://github.com/pinecone-io/pinecone-ts-client/blob/main/README.md#L196-L231
+  code: "new Pinecone(); pc.indexes.create({..., schema: {fields: {body: {type: 'string', embed: {model: 'llama-text-embed-v2'}}}}, deployment: {cloud: 'aws', region: 'us-west-2', ...}}); pc.index({host: indexModel.host, namespace: 'articles'})"
+  condition:
+    name: documents
+    kind: rc.vector_database
+    interface: {type: pinecone, cloud: aws, region: us-west-2, capabilities: [integrated_embedding, namespaces]}
+    configuration:
+      env:
+        - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC07-go-readme
+  source: https://github.com/pinecone-io/go-pinecone/blob/main/README.md#L76-L80 and https://github.com/pinecone-io/go-pinecone/blob/main/README.md#L155-L172
+  code: "pinecone.NewClient(pinecone.NewClientParams{}); metric := pinecone.IndexMetricCosine; dimension := int32(3); pc.CreateServerlessIndex(ctx, &pinecone.CreateServerlessIndexRequest{Cloud: pinecone.CloudAWS, Region: 'us-east-1', Metric: &metric, Dimension: &dimension}); pc.Index(pinecone.NewIndexConnParams{Host: idx.Host, Namespace: 'example-namespace'})"
+  note: "NewClient returns an error when PINECONE_API_KEY is not set and no key is given (pinecone/client.go L176-L180). It also reads PINECONE_CONTROLLER_HOST when Host is empty."
+  condition:
+    name: docs-example
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 3, metric: cosine, cloud: aws, region: us-east-1, capabilities: [namespaces]}
+    configuration:
+      env:
+        - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC08-java-readme
+  source: https://github.com/pinecone-io/pinecone-java-client/blob/main/README.md#L203-L221
+  code: "new Pinecone.Builder(System.getenv(\"PINECONE_API_KEY\")).build(); pinecone.createServerlessIndex('product-catalog', 'cosine', 1536, 'aws', 'us-west-2', 'enabled', tags)"
+  note: "The code reads PINECONE_API_KEY itself; the Java SDK reads no variable. build() throws when the key is null or empty."
+  condition:
+    name: product-catalog
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 1536, metric: cosine, cloud: aws, region: us-west-2}
+    configuration:
+      env:
+        - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+
+- id: PC09-rust-readme
+  source: https://github.com/pinecone-io/pinecone-rust-client/blob/main/README.md#L62-L79
+  code: "PineconeClientConfig {api_key: Some('<<PINECONE_API_KEY>>'), ..Default::default()}.client(); pinecone.create_serverless_index('index-name', 10, Metric::Cosine, Cloud::Aws, 'us-east-1', WaitPolicy::NoWait)"
+  note: "The key is in the code. The SDK reads PINECONE_CONTROLLER_HOST because control_plane_host is not set (src/pinecone/mod.rs L84-L86)."
+  condition:
+    name: index
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 10, metric: cosine, cloud: aws, region: us-east-1}
+    configuration:
+      env:
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC10-langchain-pinecone
+  source: https://github.com/langchain-ai/langchain-pinecone/blob/2563646cde12a0d4593de9b21a28ff2c1eab9f7b/libs/pinecone/langchain_pinecone/vectorstores.py#L70-L96
+  code: "pc = Pinecone(api_key=os.environ.get('PINECONE_API_KEY')); pc.create_index(name=..., dimension=1024, metric='cosine', spec=ServerlessSpec(cloud='aws', region='us-east-1')); PineconeVectorStore(index=pc.Index(index_name), embedding=PineconeEmbeddings(model='multilingual-e5-large'))"
+  note: "A LangChain wrapper for Pinecone, so the type is pinecone. distance_strategy of PineconeVectorStore is not the index metric; here the metric comes from create_index."
+  condition:
+    name: langchain-test-index
+    kind: rc.vector_database
+    interface: {type: pinecone, dimensions: 1024, metric: cosine, cloud: aws, region: us-east-1}
+    configuration:
+      env:
+        - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+        - {property: url, name: PINECONE_CONTROLLER_HOST}
+
+- id: PC11-python-dedicated-read-nodes
+  source: https://docs.pinecone.io/guides/optimize/dedicated-read-nodes/tune-queries.md (section API and SDK examples) and https://github.com/pinecone-io/python-sdk/blob/7a90a1f337d09f9875865048b17b674fb96192e9/pinecone/index/__init__.py#L792-L815
+  code: "index.query(namespace='example-namespace', vector=[0.1, 0.2, 0.3], top_k=10, scan_factor=1.0, max_candidates=1000)"
+  note: "scan_factor and max_candidates raise an ApiError on an index that does not run on dedicated read nodes, so the query code needs them. The client is not made in this snippet, so there is no configuration."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: pinecone, capabilities: [namespaces, dedicated_read_nodes]}
+
+- id: PC12-python-search-rerank
+  source: https://github.com/pinecone-io/python-sdk/blob/7a90a1f337d09f9875865048b17b674fb96192e9/docs/how-to/integrated-records.md#L198-L209 and https://github.com/pinecone-io/python-sdk/blob/7a90a1f337d09f9875865048b17b674fb96192e9/pinecone/index/__init__.py#L1443
+  code: "index.search(namespace='en', top_k=50, inputs={'text': 'best practices for vector search'}, rerank={'model': 'bge-reranker-v2-m3', 'rank_fields': ['chunk_text'], 'top_n': 5})"
+  note: "The query is text, so Pinecone makes the vector itself, and rerank asks Pinecone to reorder the hits with a reranking model. The client is not made in this snippet, so there is no configuration."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: pinecone, capabilities: [namespaces, integrated_embedding, reranking]}
+
+# ---------------- weaviate ----------------
+- id: WV01-python-cloud-readme
+  source: https://github.com/weaviate/weaviate-python-client/blob/main/README.md#L66-L75
+  code: "weaviate.connect_to_weaviate_cloud(cluster_url=os.environ['WEAVIATE_URL'], auth_credentials=Auth.api_key(os.environ['WEAVIATE_API_KEY']))"
+  note: "The code reads both variables with os.environ[...], which stops with an error when one is missing."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, provider: weaviate_cloud}
+    configuration:
+      env:
+        - {property: url, name: WEAVIATE_URL, required: true}
+        - {property: apiKey, name: WEAVIATE_API_KEY, sensitive: true, required: true}
+
+- id: WV02-python-local-self-provided
+  source: https://github.com/weaviate/weaviate-python-client/blob/main/README.md#L31-L58
+  code: "weaviate.connect_to_local(); client.collections.create(name='Article', vector_config=Configure.Vectors.self_provided()); insert_many([DataObject(..., vector=[0.1, 0.9, 0.2])]); query.near_vector(...)"
+  note: "The code brings its own vectors and sets no metric. The length of a literal vector is not a size the code fixes, so only the type is written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate}
+
+- id: WV03-python-openai-cosine
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/manage-data.collections.py#L189-L211
+  code: "client.collections.create('Article', vector_config=Configure.Vectors.text2vec_openai(name='default', vector_index_config=Configure.VectorIndex.hnsw(ef_construction=300, distance_metric=VectorDistances.COSINE, ...)))"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, metric: cosine, modules: [text2vec-openai], capabilities: [integrated_embedding]}
+
+- id: WV04-python-named-vectors-modules
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/manage-data.collections.py#L94-L127
+  code: "client.collections.create('ArticleNV', vector_config=[Configure.Vectors.text2vec_cohere(name='title', ...), Configure.Vectors.text2vec_openai(name='title_country', ...), Configure.Vectors.self_provided(name='custom_vector', ...)])"
+  note: "There are three named vectors, but the code gives none of them a size or a metric, so vectors is not used. The two vectorizer modules are listed."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, modules: [text2vec-cohere, text2vec-openai], capabilities: [integrated_embedding]}
+
+- id: WV05-python-reranker
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/manage-data.collections.py#L317-L326
+  code: "client.collections.create('Article', vector_config=Configure.Vectors.text2vec_openai(), reranker_config=Configure.Reranker.cohere())"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, modules: [text2vec-openai, reranker-cohere], capabilities: [integrated_embedding]}
+
+- id: WV06-python-generative
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/manage-data.collections.py#L382-L398
+  code: "client.collections.create('Article', vector_config=Configure.Vectors.text2vec_openai(), generative_config=Configure.Generative.openai(model='gpt-4o')); assert config.generative_config.generative == 'generative-openai'"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, modules: [text2vec-openai, generative-openai], capabilities: [integrated_embedding]}
+
+- id: WV07-python-cloud-hybrid
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/search.hybrid.py#L11-L22 and https://github.com/weaviate/docs/blob/main/_includes/code/howto/search.hybrid.py#L155-L163
+  code: "os.environ['WEAVIATE_URL'], os.environ['WEAVIATE_API_KEY'], os.environ['OPENAI_API_KEY']; weaviate.connect_to_weaviate_cloud(..., headers={'X-OpenAI-Api-Key': openai_api_key}); jeopardy.query.hybrid(query='food', alpha=0.25, limit=3)"
+  note: "The code sends the OpenAI key to Weaviate in a header, so it is part of reaching the database. Query-only code: no size and no metric."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, provider: weaviate_cloud, capabilities: [hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: WEAVIATE_URL, required: true}
+        - {property: apiKey, name: WEAVIATE_API_KEY, sensitive: true, required: true}
+        - {property: openaiApiKey, name: OPENAI_API_KEY, sensitive: true, required: true}
+
+- id: WV08-python-multi-tenancy
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/manage-data.multi-tenancy.py#L19-L104
+  code: "client.collections.create(name='MultiTenancyCollection', multi_tenancy_config=Configure.multi_tenancy(enabled=True)); multi_collection.tenants.create(tenants=[Tenant(name='tenantA'), Tenant(name='tenantB')])"
+  note: "Tenant names are data, so they are not written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, capabilities: [multi_tenancy]}
+
+- id: WV09-ts-cloud-hybrid
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/howto/search.hybrid.ts#L9-L20 and https://github.com/weaviate/docs/blob/main/_includes/code/howto/search.hybrid.ts#L104-L110
+  code: "weaviate.connectToWeaviateCloud(process.env.WEAVIATE_URL as string, {authCredentials: new weaviate.ApiKey(process.env.WEAVIATE_API_KEY as string), headers: {'X-OpenAI-Api-Key': process.env.OPENAI_API_KEY as string}}); jeopardy.query.hybrid('food', {alpha: 0.25, limit: 3})"
+  note: "process.env gives undefined when a variable is missing, and Weaviate Cloud cannot be reached without its address and key, so both are required. The OpenAI key is only sent in a header, so it is not required."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, provider: weaviate_cloud, capabilities: [hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: WEAVIATE_URL, required: true}
+        - {property: apiKey, name: WEAVIATE_API_KEY, sensitive: true, required: true}
+        - {property: openaiApiKey, name: OPENAI_API_KEY, sensitive: true}
+
+- id: WV10-go-cloud-cohere-header
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/go-v6/connect_test.go#L170-L189
+  code: "if os.Getenv(\"WEAVIATE_URL\") == \"\" || os.Getenv(\"WEAVIATE_API_KEY\") == \"\" || os.Getenv(\"COHERE_API_KEY\") == \"\" { t.Skip(...) }; weaviate.NewWeaviateCloud(ctx, os.Getenv(\"WEAVIATE_URL\"), os.Getenv(\"WEAVIATE_API_KEY\"), weaviate.WithHeader(http.Header{\"X-Cohere-Api-Key\": ...}))"
+  note: "The code does not run without all three variables."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, provider: weaviate_cloud}
+    configuration:
+      env:
+        - {property: url, name: WEAVIATE_URL, required: true}
+        - {property: apiKey, name: WEAVIATE_API_KEY, sensitive: true, required: true}
+        - {property: cohereApiKey, name: COHERE_API_KEY, sensitive: true, required: true}
+
+- id: WV11-go-create-collection
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/go-v6/manage_collections_test.go#L26-L53
+  code: "client.Collections.Create(ctx, collections.Collection{Name: 'Article', Vectors: map[string]collections.VectorConfig{'default': {Index: vectorindex.HNSW{EfConstruction: 300, Distance: vectorindex.DistanceCosine}, Vectorizer: selfprovided.Vectorizer}}, MultiTenancy: &collections.MultiTenancyConfig{Enabled: false}})"
+  note: "Multi-tenancy is turned off, so multi_tenancy is not written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, metric: cosine}
+
+- id: WV12-java-cloud
+  source: https://github.com/weaviate/docs/blob/main/_includes/code/java-v6/src/test/java/ConnectionTest.java#L94-L101
+  code: "String weaviateUrl = System.getenv(\"WEAVIATE_URL\"); String weaviateApiKey = System.getenv(\"WEAVIATE_API_KEY\"); WeaviateClient.connectToWeaviateCloud(weaviateUrl, weaviateApiKey)"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: weaviate, provider: weaviate_cloud}
+    configuration:
+      env:
+        - {property: url, name: WEAVIATE_URL}
+        - {property: apiKey, name: WEAVIATE_API_KEY, sensitive: true}
+
+# ---------------- milvus ----------------
+- id: MV01-python-simple
+  source: https://github.com/milvus-io/pymilvus/blob/master/examples/simple.py#L8-L15
+  code: "dim = 8; MilvusClient('http://localhost:19530'); milvus_client.create_collection(collection_name, dim, consistency_level='Strong', metric_type='L2')"
+  note: "The quick form of create_collection makes a float vector field, but the code does not write the type, so vectorType is left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 8, metric: euclidean}
+
+- id: MV02-python-zilliz
+  source: https://docs.zilliz.com/docs/quick-start
+  code: "SERVING_CLUSTER_ENDPOINT = 'https://{cluster-id}.{region}.vectordb.zillizcloud.com:19530'; TOKEN = 'YOUR_ZILLIZ_API_KEY'; MilvusClient(uri=SERVING_CLUSTER_ENDPOINT, token=TOKEN)"
+  note: "The address ends in zillizcloud.com. The region is a placeholder in the address, so it is left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, provider: zilliz_cloud}
+
+- id: MV03-python-two-vector-fields
+  source: https://github.com/milvus-io/pymilvus/blob/master/examples/hybrid_search.py#L10-L71
+  code: "dim = 8; MilvusClient('http://localhost:19530'); schema.add_field('embeddings', DataType.FLOAT_VECTOR, dim=dim); schema.add_field('embeddings2', DataType.FLOAT_VECTOR, dim=dim); add_index(..., metric_type='L2') on both; milvus_client.hybrid_search(collection_name, req_list, RRFRanker(), ...)"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface:
+      type: milvus
+      vectors:
+        - {dimensions: 8, metric: euclidean, vectorType: float32}
+        - {dimensions: 8, metric: euclidean, vectorType: float32}
+      capabilities: [hybrid_search]
+
+- id: MV04-python-bm25
+  source: https://github.com/milvus-io/pymilvus/blob/master/examples/full_text_search/bm25.py#L10-L64
+  code: "MilvusClient('http://localhost:19530'); add_field('document_content', DataType.VARCHAR, enable_analyzer=True); add_field('sparse_vector', DataType.SPARSE_FLOAT_VECTOR); Function(..., function_type=FunctionType.BM25); add_index(field_name='sparse_vector', metric_type='BM25'); search(collection_name, ['zilliz'], ...)"
+  note: "BM25 is a keyword score, not a metric of this extension, so metric is left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, capabilities: [sparse_vectors, full_text_search]}
+
+- id: MV05-node-readme
+  source: https://github.com/milvus-io/milvus-sdk-node/blob/main/README.md#L62-L110
+  code: "new MilvusClient({address: 'localhost:19530'}); client.createCollection({fields: [..., {name: 'vector', data_type: DataType.FloatVector, dim: 128}], index_params: [{field_name: 'vector', index_type: 'HNSW', metric_type: MetricType.COSINE}]})"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 128, metric: cosine, vectorType: float32}
+
+- id: MV06-go-create-collection
+  source: https://github.com/milvus-io/milvus/blob/master/client/milvusclient/collection_example_test.go#L41-L64
+  code: "milvusclient.New(ctx, &milvusclient.ClientConfig{Address: milvusAddr}); NewCreateIndexOption(collectionName, 'my_vector', index.NewAutoIndex(entity.COSINE)); entity.NewField().WithName('my_vector').WithDataType(entity.FieldTypeFloatVector).WithDim(5)"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 5, metric: cosine, vectorType: float32}
+
+- id: MV07-go-quick-setup-no-metric
+  source: https://github.com/milvus-io/milvus/blob/master/client/milvusclient/collection_example_test.go#L66-L83
+  code: "milvusclient.New(ctx, &milvusclient.ClientConfig{Address: milvusAddr}); cli.CreateCollection(ctx, milvusclient.SimpleCreateCollectionOptions(collectionName, 5))"
+  note: "The quick form uses COSINE when no metric is given, but that is a default of the SDK, so metric is left out."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 5}
+
+- id: MV08-go-hybrid-search
+  source: https://github.com/milvus-io/milvus/blob/master/client/milvusclient/read_example_test.go#L428-L449
+  code: "milvusclient.New(ctx, &milvusclient.ClientConfig{Address: milvusAddr, APIKey: token}); cli.HybridSearch(ctx, NewHybridSearchOption('quick_setup', 3, NewAnnRequest('dense_vector', 10, entity.FloatVector(queryVector)), NewAnnRequest('sparse_vector', 10, sparseVector)).WithReranker(NewRRFReranker()))"
+  note: "Query-only code. The length of the query vector is not a size the code fixes."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, capabilities: [hybrid_search, sparse_vectors]}
+
+- id: MV09-java-simple
+  source: https://github.com/milvus-io/milvus-sdk-java/blob/master/examples/src/main/java/io/milvus/v2/SimpleExample.java#L46-L69
+  code: "new MilvusClientV2(ConnectConfig.builder().uri('http://localhost:19530').build()); client.createCollection(CreateCollectionReq.builder().collectionName(collectionName).dimension(4).build())"
+  note: "No metric is written, so it is left out, even though the SDK uses COSINE by default."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 4}
+
+- id: MV10-rust-quickstart-env
+  source: https://github.com/milvus-io/milvus-sdk-rust/blob/main/tutorial/1_quickstart/src/main.rs#L21-L68
+  code: "const DIMENSION: u32 = 4; std::env::var(\"MILVUS_URI\").unwrap_or_else(|_| \"http://localhost:19530\".into()); std::env::var(\"MILVUS_TOKEN\").unwrap_or_else(|_| \"root:Milvus\".into()); FieldSchema::new().data_type(DataType::FloatVector).dimension(DIMENSION); IndexParam::new().metric_type(MetricType::Cosine)"
+  note: "The code reads both variables itself, with a fallback value, so they are not required."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 4, metric: cosine, vectorType: float32}
+    configuration:
+      env:
+        - {property: url, name: MILVUS_URI}
+        - {property: token, name: MILVUS_TOKEN, sensitive: true}
+
+- id: MV11-python-orm-binary
+  source: https://github.com/milvus-io/pymilvus/blob/master/examples/orm_deprecated/datatypes/binary_example.py#L27-L61
+  code: "connections.connect(); dim = 128; FieldSchema(name='binary_vector', dtype=DataType.BINARY_VECTOR, dim=dim); create_index(..., index_params={..., 'metric_type': 'HAMMING'})"
+  note: "connections.connect() with no address reads MILVUS_URI (pymilvus/settings.py L12, orm/connections.py L95). Without it, the SDK uses its local default, so it is not required."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 128, metric: hamming, vectorType: binary}
+    configuration:
+      env:
+        - {property: url, name: MILVUS_URI}
+
+- id: MV12-python-int8
+  source: https://github.com/milvus-io/pymilvus/blob/master/examples/int8_example.py#L24-L56
+  code: "MilvusClient(); dim = 128; schema.add_field('int8_vector', DataType.INT8_VECTOR, dim=dim); prepare_index_params(field_name='int8_vector', index_type='HNSW', ...); c.search(..., search_params={'metric_type': 'L2'})"
+  note: "MilvusClient reads no variable. The metric is written only in the search, and the search needs it."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 128, metric: euclidean, vectorType: int8}
+
+- id: MV13-langchain-milvus-bm25
+  source: https://milvus.io/docs/full_text_search_with_langchain.md
+  code: "Milvus.from_documents(documents=docs, embedding=embeddings, builtin_function=BM25BuiltInFunction(), vector_field=['dense', 'sparse'], connection_args={'uri': URI}); vectorstore.similarity_search('Do I like apples?', k=1)"
+  note: "A LangChain wrapper for Milvus, so the type is milvus. The size of the dense vector comes from the embedding model at run time, and no metric is written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, capabilities: [hybrid_search, full_text_search, sparse_vectors]}
+
+- id: MV14-python-text-embedding
+  source: https://github.com/milvus-io/pymilvus/blob/44a3d2ee045872d88770124e67f2076b62215087/examples/text_embedding.py#L20-L71
+  code: "MilvusClient('http://localhost:19530'); schema.add_field('dense', DataType.FLOAT_VECTOR, dim=1536); Function(name='openai', function_type=FunctionType.TEXTEMBEDDING, input_field_names=['document'], output_field_names='dense', params={'provider': 'openai', 'model_name': 'text-embedding-3-small'}); add_index(field_name='dense', index_type='AUTOINDEX', metric_type='IP'); insert rows with text only; search(collection_name, data=queries, anns_field='dense', ...)"
+  note: "The TEXTEMBEDDING function makes Milvus turn the text into vectors itself, so the capabilities include integrated_embedding. The code inserts and searches with text only."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: milvus, dimensions: 1536, metric: dot_product, vectorType: float32, capabilities: [integrated_embedding]}
+
+# ---------------- opensearch ----------------
+- id: OS01-python-knn-basics
+  source: https://github.com/opensearch-project/opensearch-py/blob/main/samples/knn/knn_basics.py#L25-L52
+  code: "host = os.getenv('HOST', default='localhost'); port = int(os.getenv('PORT', 9200)); auth = (os.getenv('USERNAME', 'admin'), os.getenv('PASSWORD', 'admin')); OpenSearch(hosts=[{'host': host, 'port': port}], http_auth=auth, ...); dimensions = 5; mappings {'values': {'type': 'knn_vector', 'dimension': dimensions}}"
+  note: "No space_type is written, so metric is left out. The code reads the four variables with a fallback value, so they are not required."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 5}
+    configuration:
+      env:
+        - {property: host, name: HOST}
+        - {property: port, name: PORT}
+        - {property: user, name: USERNAME}
+        - {property: password, name: PASSWORD, sensitive: true}
+
+- id: OS02-python-knn-query-only
+  source: https://github.com/opensearch-project/opensearch-py/blob/main/samples/knn/knn_basics.py#L74-L79
+  code: "vec = [round(random.uniform(0, 1), 2) for _ in range(dimensions)]; client.search(index=index_name, body={'query': {'knn': {'values': {'vector': vec, 'k': 3}}}})"
+  note: "Query-only code: no size and no metric. The client is made elsewhere."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch}
+
+- id: OS03-python-efficient-filter
+  source: https://github.com/opensearch-project/opensearch-py/blob/main/samples/knn/knn_efficient_filter.py#L24-L64
+  code: "os.getenv('HOST', ...), os.getenv('PORT', ...), os.getenv('USERNAME', ...), os.getenv('PASSWORD', ...); mappings {'location': {'type': 'knn_vector', 'dimension': 2, 'method': {'name': 'hnsw', 'space_type': 'l2', 'engine': 'lucene'}}}; number_of_shards: 1"
+  note: "The index algorithm, the engine and the shards are out of scope."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 2, metric: euclidean}
+    configuration:
+      env:
+        - {property: host, name: HOST}
+        - {property: port, name: PORT}
+        - {property: user, name: USERNAME}
+        - {property: password, name: PASSWORD, sensitive: true}
+
+- id: OS04-java-neural-search
+  source: https://github.com/opensearch-project/opensearch-java/blob/main/samples/samples-java/src/main/java/org/opensearch/client/samples/neural/NeuralSearch.java#L159-L213 and https://github.com/opensearch-project/opensearch-java/blob/main/samples/samples-java/src/main/java/org/opensearch/client/samples/SampleClient.java#L27-L31
+  code: "SampleClient.create() reads HTTPS, HOST, PORT, USERNAME, PASSWORD with env.getOrDefault(...); p.knnVector(kv -> kv.dimension(768).method(kvm -> kvm.engine('lucene').spaceType('l2').name('hnsw'))); new NeuralQuery.Builder().field('passageEmbedding').queryText('wild west').modelId(modelId).k(5)"
+  note: "The neural query sends text, and a model in OpenSearch turns it into a vector, so the code uses integrated_embedding."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 768, metric: euclidean, capabilities: [integrated_embedding]}
+    configuration:
+      env:
+        - {property: https, name: HTTPS}
+        - {property: host, name: HOST}
+        - {property: port, name: PORT}
+        - {property: user, name: USERNAME}
+        - {property: password, name: PASSWORD, sensitive: true}
+
+- id: OS05-rest-hybrid-pipeline
+  source: https://github.com/opensearch-project/documentation-website/blob/main/_vector-search/ai-search/hybrid-search/index.md (Step 3 and Step 5)
+  code: "PUT /_search/pipeline/nlp-search-pipeline {normalization-processor ...}; GET /my-nlp-index/_search?search_pipeline=nlp-search-pipeline {query: {hybrid: {queries: [{match: {passage_text: ...}}, {neural: {passage_embedding: {query_text: 'Hi world', model_id: ..., k: 5}}}]}}}"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, capabilities: [hybrid_search, integrated_embedding]}
+
+- id: OS06-python-sigv4-es
+  source: https://github.com/opensearch-project/opensearch-py/blob/main/guides/auth.md#L20-L37
+  code: "region = 'us-west-2'; service = 'es'; credentials = boto3.Session().get_credentials(); auth = Urllib3AWSV4SignerAuth(credentials, region, service); OpenSearch(hosts=[{'host': host, 'port': 443}], http_auth=auth, ...)"
+  note: "The signing service 'es' is Amazon OpenSearch Service. The AWS credentials come from the AWS SDK's own chain, so they are not listed."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, provider: amazon_opensearch_service, region: us-west-2}
+
+- id: OS07-ts-sigv4-es
+  source: https://github.com/opensearch-project/opensearch-js/blob/main/USER_GUIDE.md#L98-L126
+  code: "new Client({...AwsSigv4Signer({region: 'us-east-1', service: 'es', getCredentials: () => defaultProvider()()}), node: 'https://search-xxx.region.es.amazonaws.com'})"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, provider: amazon_opensearch_service, region: us-east-1}
+
+- id: OS08-go-sigv4-es
+  source: https://github.com/opensearch-project/opensearch-go/blob/main/USER_GUIDE.md#L283-L306
+  code: "config.LoadDefaultConfig(ctx, config.WithRegion(\"<AWS_REGION>\"), ...); requestsigner.NewSignerWithService(awsCfg, \"es\"); opensearchapi.NewClient(opensearchapi.Config{Client: opensearch.Config{Addresses: []string{endpoint}, Signer: signer}})"
+  note: "The region is a placeholder, so it is left out. Addresses is set, so the Go client does not read OPENSEARCH_URL."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, provider: amazon_opensearch_service}
+
+- id: OS09-java-sigv4-es
+  source: https://github.com/opensearch-project/opensearch-java/blob/main/guides/auth.md#L15-L26
+  code: "new OpenSearchClient(new AwsSdk2Transport(httpClient, \"search-...us-west-2.es.amazonaws.com\", \"es\", Region.US_WEST_2, AwsSdk2TransportOptions.builder().build()))"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, provider: amazon_opensearch_service, region: us-west-2}
+
+- id: OS10-rust-sigv4-es
+  source: https://github.com/opensearch-project/opensearch-rs/blob/main/opensearch/src/lib.rs#L437-L446
+  code: "RegionProviderChain::default_provider().or_else(\"us-east-1\"); aws_config::from_env().region(region_provider).load(); TransportBuilder::new(conn_pool).auth(aws_config.try_into()?).service_name(\"es\").build()"
+  note: "The region comes from the AWS chain first and us-east-1 is only a fallback, so the code does not fix the region."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, provider: amazon_opensearch_service}
+
+- id: OS11-rest-half-float
+  source: https://github.com/opensearch-project/documentation-website/blob/main/_mappings/supported-field-types/knn-memory-optimized.md#L199-L220
+  code: "PUT test-index {settings: {index: {knn: true}}, mappings: {properties: {my_vector: {type: 'knn_vector', dimension: 8, space_type: 'l2', data_type: 'half_float', method: {name: 'hnsw', engine: 'faiss'}}}}}"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 8, metric: euclidean, vectorType: float16}
+
+- id: OS12-rest-byte
+  source: https://github.com/opensearch-project/documentation-website/blob/main/_mappings/supported-field-types/knn-memory-optimized.md#L258-L284
+  code: "mappings: {properties: {my_vector: {type: 'knn_vector', dimension: 3, data_type: 'byte', space_type: 'l2', method: {name: 'hnsw', engine: 'lucene', ...}}}}"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 3, metric: euclidean, vectorType: int8}
+
+- id: OS13-rest-binary
+  source: https://github.com/opensearch-project/documentation-website/blob/main/_mappings/supported-field-types/knn-memory-optimized.md#L602-L623
+  code: "PUT /test-binary-hnsw {mappings: {properties: {my_vector: {type: 'knn_vector', dimension: 8, data_type: 'binary', space_type: 'hamming', method: {name: 'hnsw', engine: 'faiss'}}}}}"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: opensearch, dimensions: 8, metric: hamming, vectorType: binary}
+
+# ---------------- chroma ----------------
+- id: CH01-python-http-client
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/run-chroma/client-server.mdx#L22
+  code: "chroma_client = chromadb.HttpClient(host='localhost', port=8000)"
+  note: "A Chroma server with the address in the code. Nothing else is fixed, so only the type is written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma}
+
+- id: CH02-python-cloud-from-env
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/run-chroma/clients.mdx#L46-L50 and https://github.com/chroma-core/chroma/blob/main/chromadb/__init__.py#L402-L425
+  code: "client = chromadb.CloudClient()"
+  note: "CloudClient reads CHROMA_API_KEY and stops with an error without it. It also reads CHROMA_TENANT and CHROMA_DATABASE, and can find them from the key when they are not set."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, provider: chroma_cloud}
+    configuration:
+      env:
+        - {property: apiKey, name: CHROMA_API_KEY, sensitive: true, required: true}
+        - {property: tenant, name: CHROMA_TENANT}
+        - {property: database, name: CHROMA_DATABASE}
+
+- id: CH03-python-cloud-literal
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/run-chroma/clients.mdx#L14-L20
+  code: "chromadb.CloudClient(tenant='Tenant ID', database='Database name', api_key='Chroma Cloud API key')"
+  note: "Every setting is in the code, so CloudClient reads no variable."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, provider: chroma_cloud}
+
+- id: CH04-python-cloud-region
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/run-chroma/clients.mdx#L69-L79
+  code: "chromadb.CloudClient(cloud_host='europe-west1.gcp.trychroma.com', cloud_port=443, api_key='Chroma Cloud API key', tenant='Tenant ID', database='Database name')"
+  note: "The host name names the region europe-west1."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, provider: chroma_cloud, region: europe-west1}
+
+- id: CH05-ts-configuration-space
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/collections/configure.mdx#L65-L76
+  code: "client.createCollection({name: 'my-collection', embeddingFunction: new OpenAIEmbeddingFunction({modelName: 'text-embedding-3-small'}), configuration: {hnsw: {space: 'cosine', ef_construction: 200}}})"
+  note: "The size comes from the embedding model at run time, so it is left out. The OpenAI key is for the embedding function, not for Chroma."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, metric: cosine}
+
+- id: CH06-python-metadata-space
+  source: https://github.com/chroma-core/chroma/blob/main/chromadb/api/collection_configuration.py#L270-L291
+  code: "client.create_collection(name='docs', metadata={'hnsw:space': 'cosine'})"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, metric: cosine}
+
+- id: CH07-python-schema-space
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/cloud/schema/schema-basics.mdx#L128-L142
+  code: "schema = Schema(); OpenAIEmbeddingFunction(api_key_env_var='OPENAI_API_KEY', model_name='text-embedding-3-small'); schema.create_index(config=VectorIndexConfig(space='cosine', embedding_function=embedding_function))"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, metric: cosine}
+
+- id: CH08-python-sparse-hybrid
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/cloud/schema/sparse-vector-search.mdx#L24-L40 and https://github.com/chroma-core/chroma/blob/main/docs/mintlify/cloud/schema/sparse-vector-search.mdx#L214-L229
+  code: "schema.create_index(config=SparseVectorIndexConfig(source_key=K.DOCUMENT, embedding_function=...), key='sparse_embedding'); Rrf([Knn(query=..., return_rank=True), Knn(query=..., key='sparse_embedding', return_rank=True)]); collection.search(...)"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, capabilities: [hybrid_search, sparse_vectors]}
+
+- id: CH09-rust-cloud-from-env
+  source: https://github.com/chroma-core/chroma/blob/main/docs/mintlify/docs/run-chroma/clients.mdx#L60 and https://github.com/chroma-core/chroma/blob/main/rust/chroma/src/client/options.rs#L134-L148 and https://github.com/chroma-core/chroma/blob/main/rust/chroma/src/client/options.rs#L267-L283
+  code: "let client = ChromaHttpClient::cloud()?;"
+  note: "cloud() returns an error without CHROMA_API_KEY. It reads CHROMA_ENDPOINT, or CHROMA_HOST when CHROMA_ENDPOINT is not set, and CHROMA_TENANT and CHROMA_DATABASE."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma, provider: chroma_cloud}
+    configuration:
+      env:
+        - {property: apiKey, name: CHROMA_API_KEY, sensitive: true, required: true}
+        - {property: url, name: CHROMA_ENDPOINT}
+        - {property: host, name: CHROMA_HOST}
+        - {property: tenant, name: CHROMA_TENANT}
+        - {property: database, name: CHROMA_DATABASE}
+
+- id: CH10-rust-server-from-env
+  source: https://github.com/chroma-core/chroma/blob/main/rust/chroma/src/client/options.rs#L226-L238 and https://github.com/chroma-core/chroma/blob/main/rust/chroma/src/client/options.rs#L134-L148
+  code: "ChromaHttpClientOptions::from_env()  (used by ChromaHttpClient::from_env())"
+  note: "A Chroma server whose address comes from CHROMA_ENDPOINT or CHROMA_HOST, with http://localhost:8000 as the fallback."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: chroma}
+    configuration:
+      env:
+        - {property: url, name: CHROMA_ENDPOINT}
+        - {property: host, name: CHROMA_HOST}
+        - {property: tenant, name: CHROMA_TENANT}
+        - {property: database, name: CHROMA_DATABASE}
+
+# ---------------- elasticsearch ----------------
+- id: ES01-python-semantic-hybrid
+  source: https://github.com/elastic/docs-content/blob/c63c41a1e25e033f23d95caa7e432f6d47b05660/solutions/vector-database/vector-full-text-search.md#L165-L172 and https://github.com/elastic/docs-content/blob/c63c41a1e25e033f23d95caa7e432f6d47b05660/solutions/vector-database/vector-full-text-search.md#L317-L329 and https://github.com/elastic/docs-content/blob/c63c41a1e25e033f23d95caa7e432f6d47b05660/solutions/vector-database/vector-full-text-search.md#L1240-L1260
+  code: "es = Elasticsearch(os.environ['ES_URL'], api_key=os.environ['ES_API_KEY']); es.indices.create(index='books', mappings={'properties': {'description': {'type': 'semantic_text'}}}); es.search(index='books', query={'bool': {'should': [{'match': {'title': 'wind'}}, {'semantic': {'field': 'description', 'query': '...'}}]}})"
+  note: "semantic_text and the semantic query exist only in Elasticsearch. The code names no inference endpoint, so inferenceEndpoints is left out. The address comes only from the environment, so there is no provider."
+  condition:
+    name: books
+    kind: rc.vector_database
+    interface: {type: elasticsearch, capabilities: [integrated_embedding, hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: ES_URL, required: true}
+        - {property: apiKey, name: ES_API_KEY, sensitive: true, required: true}
+
+- id: ES02-go-dense-vector-knn
+  source: https://github.com/elastic/go-elasticsearch/blob/f13cda04963bfeb467279a4f1151dbe71d76a90d/docs/reference/using-the-api/dense-vectors.md#L23-L35 and https://github.com/elastic/go-elasticsearch/blob/f13cda04963bfeb467279a4f1151dbe71d76a90d/docs/reference/using-the-api/dense-vectors.md#L72-L85
+  code: "esdsl.NewDenseVectorProperty().Dims(1536).Index(true).Similarity(densevectorsimilarity.Cosine); es.Search().Index('my-vectors').Query(esdsl.NewKnnQuery().Field('emb').QueryVector(queryVector...).K(10).NumCandidates(100))"
+  note: "The snippet does not show how the client is made. If it were elasticsearch.New() with no address and no Cloud ID, the Go client would read ELASTICSEARCH_URL."
+  condition:
+    name: my-vectors
+    kind: rc.vector_database
+    interface: {type: elasticsearch, dimensions: 1536, metric: cosine}
+
+- id: ES03-js-bit-vectors
+  source: https://github.com/elastic/elasticsearch-js/blob/2ab0268a124e85d578d9b833d9bf67217925b661/docs/doc_examples/36d229f734adcdab00be266a7ce038b1.asciidoc
+  code: "client.indices.create({index: 'my-bit-vectors', mappings: {properties: {my_vector: {type: 'dense_vector', dims: 40, element_type: 'bit'}}}})"
+  note: "No similarity is written. The server then uses l2_norm, which is Hamming for bit vectors, but that is a default, so metric is left out. For bit vectors dims counts bits."
+  condition:
+    name: my-bit-vectors
+    kind: rc.vector_database
+    interface: {type: elasticsearch, dimensions: 40, vectorType: binary}
+
+- id: ES04-js-float-dot-product
+  source: https://github.com/elastic/elasticsearch-js/blob/2ab0268a124e85d578d9b833d9bf67217925b661/docs/doc_examples/13fe12cdb73bc89f07a83f1e6b127511.asciidoc
+  code: "client.indices.create({index: 'google-vertex-ai-embeddings', mappings: {properties: {content_embedding: {type: 'dense_vector', dims: 768, element_type: 'float', similarity: 'dot_product'}, content: {type: 'text'}}}})"
+  condition:
+    name: embeddings
+    kind: rc.vector_database
+    interface: {type: elasticsearch, dimensions: 768, metric: dot_product, vectorType: float32}
+
+- id: ES05-js-semantic-text-elser
+  source: https://github.com/elastic/elasticsearch-js/blob/2ab0268a124e85d578d9b833d9bf67217925b661/docs/doc_examples/2f72a63c73dd672ac2dc3997ad15dd41.asciidoc
+  code: "client.indices.create({index: 'test-index', mappings: {properties: {source_field: {type: 'text', fields: {infer_field: {type: 'semantic_text', inference_id: '.elser-2-elasticsearch'}}}}}})"
+  note: "The code names the preconfigured ELSER endpoint, which makes sparse vectors on the server. The server must offer it."
+  condition:
+    name: test-index
+    kind: rc.vector_database
+    interface: {type: elasticsearch, capabilities: [integrated_embedding, sparse_vectors], inferenceEndpoints: [.elser-2-elasticsearch]}
+
+- id: ES06-js-rank-vectors-byte
+  source: https://github.com/elastic/elasticsearch-js/blob/2ab0268a124e85d578d9b833d9bf67217925b661/docs/doc_examples/9cc952d4a03264b700136cbc45abc8c6.asciidoc
+  code: "client.indices.create({index: 'my-rank-vectors-byte', mappings: {properties: {my_vector: {type: 'rank_vectors', element_type: 'byte'}}}}); client.index({..., document: {my_vector: [[1, 2, 3], [4, 5, 6]]}})"
+  note: "rank_vectors keeps a list of vectors for each document, which is multi_vector. element_type byte is int8."
+  condition:
+    name: rank-vectors
+    kind: rc.vector_database
+    interface: {type: elasticsearch, vectorType: int8, capabilities: [multi_vector]}
+
+- id: ES07-langchain-cloud-id
+  source: https://github.com/langchain-ai/langchain-elastic/blob/61fa0b2c46f8bac518aeda6eaef70f968c41bf57/libs/elasticsearch/README.md#L42-L53
+  code: "ElasticsearchStore(es_cloud_id='your-cloud-id', es_api_key='your-api-key', index_name='your-index-name', embeddings=embeddings)"
+  note: "es_cloud_id reaches only Elastic Cloud, so provider is elastic_cloud. The key is a literal, and LangChain reads no variables, so there is no configuration. The wrapper picks cosine by default, which is not written."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: elasticsearch, provider: elastic_cloud}
+
+- id: ES08-spring-ai-options
+  source: https://github.com/spring-projects/spring-ai/blob/c63573860c4d3037d5aee531af98da07ff6c7af0/spring-ai-docs/src/main/antora/modules/ROOT/pages/integrations/vector-stores/elasticsearch.adoc#L238-L251
+  code: "options.setSimilarity(SimilarityFunction.cosine); options.setDimensions(1536); return ElasticsearchVectorStore.builder(restClient, embeddingModel).options(options).initializeSchema(true).build();"
+  note: "The Java code makes an ElasticsearchVectorStore itself, so the type is elasticsearch. The code writes the similarity and the size itself, so both are written, even though they match the wrapper defaults."
+  condition:
+    name: vector-store
+    kind: rc.vector_database
+    interface: {type: elasticsearch, dimensions: 1536, metric: cosine}
+
+- id: ES09-python-cloud-id-password
+  source: https://github.com/elastic/elasticsearch-py/blob/84d4663fa547b642ba3f9d43733fd44069d9fa97/docs/reference/connecting.md#L22-L36
+  code: "ELASTIC_PASSWORD = os.environ['ELASTIC_PASSWORD']; CLOUD_ID = 'deployment-name:dXMtZWFzdDQuZ2Nw...'; Elasticsearch(cloud_id=CLOUD_ID, basic_auth=('elastic', ELASTIC_PASSWORD))"
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: elasticsearch, provider: elastic_cloud}
+    configuration:
+      env:
+        - {property: password, name: ELASTIC_PASSWORD, sensitive: true, required: true}
+
+- id: ES10-js-two-dense-vectors
+  source: https://github.com/elastic/elasticsearch-js/blob/2ab0268a124e85d578d9b833d9bf67217925b661/docs/doc_examples/dadb69a225778ecd6528924c0aa029bb.asciidoc
+  code: "client.indices.create({index: 'image-index', mappings: {properties: {'image-vector': {type: 'dense_vector', dims: 3, similarity: 'l2_norm'}, 'title-vector': {type: 'dense_vector', dims: 5, similarity: 'l2_norm'}, ...}}})"
+  note: "Two dense_vector fields with their own sizes, so they go under vectors. No element_type is written, so l2_norm is euclidean and vectorType is left out."
+  condition:
+    name: image-index
+    kind: rc.vector_database
+    interface:
+      type: elasticsearch
+      vectors:
+        - {dimensions: 3, metric: euclidean}
+        - {dimensions: 5, metric: euclidean}
+
+- id: ES11-go-cloud-id
+  source: https://github.com/elastic/go-elasticsearch/blob/f13cda04963bfeb467279a4f1151dbe71d76a90d/docs/reference/getting-started.md#L29-L32
+  code: "elasticsearch.NewTyped(elasticsearch.WithCloudID('<CloudID>'), elasticsearch.WithAPIKey('<ApiKey>'))"
+  note: "WithCloudID reaches only Elastic Cloud. With a Cloud ID the Go client does not read ELASTICSEARCH_URL: NewTyped with options picks the address in options.go L221-L232. Code that passes a Config goes through elasticsearch.go L430-L432 instead, with the same result."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: elasticsearch, provider: elastic_cloud}
+
+# ---------------- mongodb ----------------
+- id: MG01-python-vector-index
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/index/vector-type/code-snippets/create-index/python/basic-example.py#L6-L30
+  code: "client = MongoClient('<connectionString>'); SearchIndexModel(definition={'fields': [{'type': 'vector', 'path': 'plot_embedding_voyage_3_large', 'numDimensions': 2048, 'similarity': 'dotProduct', 'quantization': 'scalar'}]}, name='vector_index', type='vectorSearch'); collection.create_search_index(model=search_index_model)"
+  note: "Quantization is out of scope. The address is written in the code, so there is no configuration. The same index in Node.js, Go and Java gives the same Condition."
+  condition:
+    name: movies
+    kind: rc.vector_database
+    interface: {type: mongodb, dimensions: 2048, metric: dot_product}
+
+- id: MG02-python-two-vector-fields
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/index/vector-type/code-snippets/create-index/python/multi-vector-example.py#L14-L43
+  code: "SearchIndexModel(definition={'fields': [{'type': 'vector', 'numDimensions': 2048, 'similarity': 'dotProduct', ...}, {'type': 'vector', 'numDimensions': 1536, 'similarity': 'dotProduct', ...}, {'type': 'filter', ...}, {'type': 'filter', ...}]}, type='vectorSearch')"
+  note: "Two vector fields in one index, each with its own size, so they go under vectors. Filter fields are not vectors."
+  condition:
+    name: movies
+    kind: rc.vector_database
+    interface:
+      type: mongodb
+      vectors:
+        - {dimensions: 2048, metric: dot_product}
+        - {dimensions: 1536, metric: dot_product}
+
+- id: MG03-python-rank-fusion-rerank
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/hybrid-search/rerank/rank-fusion/code-snippets/query/auto-embed-query.py#L4-L85
+  code: "client['sample_mflix']['embedded_movies'].aggregate([{'$rankFusion': {'input': {'pipelines': {'vectorPipeline': [{'$vectorSearch': {..., 'query': {'text': ...}}}], 'fullTextPipeline': [{'$search': {'text': {'query': 'charming animal', ...}}}]}}}}, ..., {'$rerank': {'model': 'rerank-2.5', ...}}])"
+  note: "$rankFusion joins a vector search and a text search, $vectorSearch with query.text lets MongoDB make the vector, and $rerank reorders the results with a model."
+  condition:
+    name: movies
+    kind: rc.vector_database
+    interface: {type: mongodb, capabilities: [hybrid_search, full_text_search, integrated_embedding, reranking]}
+
+- id: MG04-python-auto-embed-index
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/index/autoembed-type/code-snippets/create-index/python/basic-auto-embed-example.py#L14-L27
+  code: "SearchIndexModel(definition={'fields': [{'type': 'autoEmbed', 'modality': 'text', 'path': 'fullplot', 'model': 'voyage-4'}]}, name='autoembed_index', type='vectorSearch')"
+  note: "An autoEmbed field makes the vectors on the server. No size and no similarity are written."
+  condition:
+    name: movies
+    kind: rc.vector_database
+    interface: {type: mongodb, capabilities: [integrated_embedding]}
+
+- id: MG05-langchain-template-mongodb-branch
+  source: https://github.com/langchain-ai/retrieval-agent-template/blob/bf0b20c0bcb74044303e90522a7162f67a3a0a0b/src/retrieval_graph/retrieval.py#L89-L100
+  code: "MongoDBAtlasVectorSearch.from_connection_string(os.environ['MONGODB_URI'], namespace='langgraph_retrieval_agent.default', embedding=embedding_model)"
+  note: "The mongodb branch of the template taken alone. LangChain reads no variables; the code reads MONGODB_URI, which usually holds a password. The class name has Atlas in it, but that does not set provider. No relevance_score_fn is written, so metric is left out."
+  condition:
+    name: retriever
+    kind: rc.vector_database
+    interface: {type: mongodb}
+    configuration:
+      env:
+        - {property: url, name: MONGODB_URI, sensitive: true, required: true}
+
+- id: MG06-node-bindata-three-vectors
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/bson-bindata-vectors/code-snippets/nodejs/create-index.js#L1-L45 and https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/vector-search/source/includes/bson-bindata-vectors/code-snippets/nodejs/convert-embeddings.js#L28-L31
+  code: "const uri = process.env.MONGODB_URI || '<CONNECTION-STRING>'; collection.createSearchIndex({type: 'vectorSearch', definition: {fields: [{type: 'vector', numDimensions: 1024, path: 'bsonEmbeddings.float32', similarity: 'dotProduct'}, {type: 'vector', numDimensions: 1024, path: 'bsonEmbeddings.int8', similarity: 'dotProduct'}, {type: 'vector', numDimensions: 1024, path: 'bsonEmbeddings.int1', similarity: 'euclidean'}]}}); Binary.fromFloat32Array(...); Binary.fromInt8Array(...); Binary.fromPackedBits(...)"
+  note: "The insert code packs each field as a BinData vector, so each vector has a vectorType. The fallback for MONGODB_URI is the placeholder <CONNECTION-STRING>, which the driver rejects in the MongoClient constructor, so the variable is required."
+  condition:
+    name: embeddings
+    kind: rc.vector_database
+    interface:
+      type: mongodb
+      vectors:
+        - {dimensions: 1024, metric: dot_product, vectorType: float32}
+        - {dimensions: 1024, metric: dot_product, vectorType: int8}
+        - {dimensions: 1024, metric: euclidean, vectorType: binary}
+    configuration:
+      env:
+        - {property: url, name: MONGODB_URI, sensitive: true, required: true}
+
+- id: MG07-semantic-kernel-no-client
+  source: https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/semantic_kernel/connectors/mongodb.py#L56-L84
+  code: "MongoDBAtlasCollection[str, DataModel](record_type=DataModel) with no mongo_client, and a data model with VectorStoreField('vector', dimensions=1536, distance_function=DistanceFunction.COSINE_SIMILARITY)"
+  note: "With no client, the connector reads its settings from MONGODB_ATLAS_* variables. The connection string is required; the database and index names have defaults. COSINE_SIMILARITY is written, so metric is cosine."
+  condition:
+    name: records
+    kind: rc.vector_database
+    interface: {type: mongodb, dimensions: 1536, metric: cosine}
+    configuration:
+      env:
+        - {property: url, name: MONGODB_ATLAS_CONNECTION_STRING, sensitive: true, required: true}
+        - {property: database, name: MONGODB_ATLAS_DATABASE_NAME}
+        - {property: index, name: MONGODB_ATLAS_INDEX_NAME}
+
+- id: MG08-llamaindex-no-client
+  source: https://github.com/run-llama/llama_index/blob/500475545686335e9eaae639caea78f4cab5c1d2/llama-index-integrations/vector_stores/llama-index-vector-stores-mongodb/llama_index/vector_stores/mongodb/base.py#L185-L210
+  code: "MongoDBAtlasVectorSearch() from llama_index.vector_stores.mongodb, with no mongodb_client"
+  note: "With no client, the wrapper reads MONGODB_URI itself and stops with an error without it."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: mongodb}
+    configuration:
+      env:
+        - {property: url, name: MONGODB_URI, sensitive: true, required: true}
+
+- id: MG09-node-atlas-host
+  source: https://github.com/mongodb/docs/blob/9b791aa9ba2ecd07155bef237f8a9af39432c3b9/content/atlas/source/includes/connect.js#L1-L7
+  code: "const url = 'mongodb+srv://<db_username>:<db_password>@<clusterName>.mongodb.net/?retryWrites=true&w=majority'; const client = new MongoClient(url);"
+  note: "The host written in the code ends in .mongodb.net, so provider is mongodb_atlas. The user and password are placeholders in the code, so there is no configuration."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: mongodb, provider: mongodb_atlas}
+
+# ---------------- redis ----------------
+- id: RD01-redis-py-hash-index
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/redis-py/home_query_vec.py#L18 and https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/redis-py/home_query_vec.py#L27-L42
+  code: "r = redis.Redis(decode_responses=True); schema = (TextField('content'), TagField('genre'), VectorField('embedding', 'HNSW', {'TYPE': 'FLOAT32', 'DIM': 384, 'DISTANCE_METRIC': 'L2'})); r.ft('vector_idx').create_index(schema, definition=IndexDefinition(prefix=['doc:'], index_type=IndexType.HASH))"
+  note: "L2 is euclidean. A TEXT field alone is not a text query, so full_text_search is not written. redis.Redis is a client with one address, so there is no topology. redis-py reads no variables, so there is no configuration."
+  condition:
+    name: vector-idx
+    kind: rc.vector_database
+    interface: {type: redis, dimensions: 384, metric: euclidean, vectorType: float32}
+
+- id: RD02-redis-py-json-index
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/redis-py/home_query_vec.py#L112-L129
+  code: "schema = (TextField('$.content', as_name='content'), TagField('$.genre', as_name='genre'), VectorField('$.embedding', 'HNSW', {'TYPE': 'FLOAT32', 'DIM': 384, 'DISTANCE_METRIC': 'L2'}, as_name='embedding')); r.ft('vector_json_idx').create_index(schema, definition=IndexDefinition(prefix=['jdoc:'], index_type=IndexType.JSON))"
+  note: "IndexType.JSON makes the index read JSON documents, so the server needs the JSON data type."
+  condition:
+    name: vector-json-idx
+    kind: rc.vector_database
+    interface: {type: redis, dimensions: 384, metric: euclidean, vectorType: float32, capabilities: [json_storage]}
+
+- id: RD03-go-redis-hash-index
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/go/home_query_vec_test.go#L36-L77
+  code: "rdb := redis.NewClient(&redis.Options{Addr: 'localhost:6379', Protocol: 2}); rdb.FTCreate(ctx, 'vector_idx', &redis.FTCreateOptions{OnHash: true, Prefix: []any{'doc:'}}, ..., &redis.FieldSchema{FieldName: 'embedding', FieldType: redis.SearchFieldTypeVector, VectorArgs: &redis.FTVectorArgs{HNSWOptions: &redis.FTHNSWOptions{Dim: 384, DistanceMetric: 'L2', Type: 'FLOAT32'}}})"
+  condition:
+    name: vector-idx
+    kind: rc.vector_database
+    interface: {type: redis, dimensions: 384, metric: euclidean, vectorType: float32}
+
+- id: RD04-node-redis-hash-index
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/nodejs/home_query_vec.js#L23 and https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/nodejs/home_query_vec.js#L34-L51
+  code: "createClient({url: 'redis://localhost:6379'}); client.ft.create('vector_idx', {content: {type: SCHEMA_FIELD_TYPE.TEXT}, genre: {type: SCHEMA_FIELD_TYPE.TAG}, embedding: {type: SCHEMA_FIELD_TYPE.VECTOR, TYPE: 'FLOAT32', ALGORITHM: SCHEMA_VECTOR_FIELD_ALGORITHM.HNSW, DISTANCE_METRIC: 'L2', DIM: 768}}, {ON: 'HASH', PREFIX: 'doc:'})"
+  condition:
+    name: vector-idx
+    kind: rc.vector_database
+    interface: {type: redis, dimensions: 768, metric: euclidean, vectorType: float32}
+
+- id: RD05-redisvl-json-schema
+  source: https://github.com/redis/redis-vl-python/blob/d0745eeb1c1cd26e35ef512132773978ce75315d/README.md#L170-L217
+  code: "IndexSchema.from_dict({'index': {'name': 'user-idx', 'prefix': 'user', 'storage_type': 'json'}, 'fields': [..., {'name': 'embedding', 'type': 'vector', 'attrs': {'algorithm': 'flat', 'datatype': 'float32', 'dims': 4, 'distance_metric': 'cosine'}}]}); index = SearchIndex(schema, redis_url='redis://localhost:6379'); index.create()"
+  note: "storage_type json is json_storage. redis_url is written in the code, so redisvl does not read REDIS_URL."
+  condition:
+    name: user-idx
+    kind: rc.vector_database
+    interface: {type: redis, dimensions: 4, metric: cosine, vectorType: float32, capabilities: [json_storage]}
+
+- id: RD06-redisvl-hybrid-query
+  source: https://github.com/redis/redis-vl-python/blob/d0745eeb1c1cd26e35ef512132773978ce75315d/README.md#L306-L318
+  code: "HybridQuery(text='running shoes', text_field_name='description', vector=[0.1, 0.2, 0.3], vector_field_name='embedding', combination_method='LINEAR', num_results=10); index.query(hybrid_query)"
+  note: "Query-only code. HybridQuery mixes a text score and a vector score in one query."
+  condition:
+    name: products
+    kind: rc.vector_database
+    interface: {type: redis, capabilities: [hybrid_search]}
+
+- id: RD07-redisvl-two-vector-fields
+  source: https://github.com/redis/redis-vl-python/blob/d0745eeb1c1cd26e35ef512132773978ce75315d/docs/user_guide/11_advanced_queries.ipynb (cells that build the schema and call SearchIndex.from_dict, file lines 155-229)
+  code: "schema = {'index': {..., 'storage_type': 'hash'}, 'fields': [..., {'name': 'text_embedding', 'type': 'vector', 'attrs': {'dims': 3, 'distance_metric': 'cosine', 'algorithm': 'flat', 'datatype': 'float32'}}, {'name': 'image_embedding', 'type': 'vector', 'attrs': {'dims': 2, 'distance_metric': 'cosine', 'algorithm': 'flat', 'datatype': 'float32'}}]}; index = SearchIndex.from_dict(schema, redis_url='redis://localhost:6379')"
+  note: "Two VECTOR fields in one index, so they go under vectors. This is not multi_vector."
+  condition:
+    name: products
+    kind: rc.vector_database
+    interface:
+      type: redis
+      vectors:
+        - {dimensions: 3, metric: cosine, vectorType: float32}
+        - {dimensions: 2, metric: cosine, vectorType: float32}
+
+- id: RD08-redisvl-semantic-cache-env
+  source: https://github.com/redis/redis-vl-python/blob/d0745eeb1c1cd26e35ef512132773978ce75315d/docs/user_guide/15_semantic_cache_observability.ipynb (file lines 162-169)
+  code: "SemanticCache(name='faq_cache', vectorizer=HFTextVectorizer(model='redis/langcache-embed-v2'), distance_threshold=0.1, ttl=3600, redis_url=os.getenv('REDIS_URL', 'redis://localhost:6379'), overwrite=True)"
+  note: "The code reads REDIS_URL with a fallback, so it is not required. A Redis URL can hold a password, so it is sensitive. The local embedding model is not part of this Condition."
+  condition:
+    name: faq-cache
+    kind: rc.vector_database
+    interface: {type: redis}
+    configuration:
+      env:
+        - {property: url, name: REDIS_URL, sensitive: true}
+
+- id: RD09-langchain-redis-config
+  source: https://github.com/langchain-ai/langchain-redis/blob/859b31017f00a0b631d618f1bfff2348c86cdc07/libs/redis/README.md#L104-L118
+  code: "RedisConfig(index_name='my_vectors', redis_url='redis://localhost:6379', distance_metric='COSINE', metadata_schema=[{'name': 'category', 'type': 'tag'}]); RedisVectorStore(embeddings, config=config)"
+  note: "The code writes COSINE, so metric is cosine. The size comes from the embedding model at run time."
+  condition:
+    name: my-vectors
+    kind: rc.vector_database
+    interface: {type: redis, metric: cosine}
+
+- id: RD10-langchain-redis-sentinel
+  source: https://github.com/langchain-ai/langchain-redis/blob/859b31017f00a0b631d618f1bfff2348c86cdc07/libs/redis/README.md#L80-L89
+  code: "url = 'redis+sentinel://sentinel1:26379,sentinel2:26379/mymaster'; RedisVectorStore(OpenAIEmbeddings(), index_name='my_index', redis_url=url)"
+  note: "A redis+sentinel:// URL makes a Sentinel client. The wrapper picks the size and the metric, so neither is written."
+  condition:
+    name: my-index
+    kind: rc.vector_database
+    interface: {type: redis, topology: sentinel}
+
+- id: RD11-spring-ai-redis-builder
+  source: https://github.com/spring-projects/spring-ai/blob/c63573860c4d3037d5aee531af98da07ff6c7af0/spring-ai-docs/src/main/antora/modules/ROOT/pages/integrations/vector-stores/redis.adoc#L253-L275 and https://github.com/spring-projects/spring-ai/blob/c63573860c4d3037d5aee531af98da07ff6c7af0/vector-stores/spring-ai-redis-store/src/main/java/org/springframework/ai/vectorstore/redis/RedisVectorStore.java#L797
+  code: "RedisVectorStore.builder(jedisClient, embeddingModel).indexName('custom-index').vectorAlgorithm(Algorithm.HNSW).distanceMetric(DistanceMetric.COSINE).textScorer(TextScorer.BM25).initializeSchema(true).build()"
+  note: "The code writes DistanceMetric.COSINE. Spring AI RedisVectorStore always creates the index ON JSON, so json_storage is written. The algorithm and the text scorer are out of scope."
+  condition:
+    name: vector-store
+    kind: rc.vector_database
+    interface: {type: redis, metric: cosine, capabilities: [json_storage]}
+
+- id: RD12-redis-py-vector-set
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/local_examples/client-specific/redis-py/home_vecsets.py#L76-L90
+  code: "r = redis.Redis(decode_responses=True); r.vset().vadd('famousPeople', emb, name, attributes={'born': ..., 'died': ...})"
+  note: "VADD is a vector set command. Vector sets have no metric option and no index schema."
+  condition:
+    name: famous-people
+    kind: rc.vector_database
+    interface: {type: redis, capabilities: [vector_sets]}
+
+- id: RD13-redis-py-cluster-amr
+  source: https://github.com/redis/docs/blob/a03ad1b4e5e5828edad4a7c836d652fc15dd630d/content/develop/clients/redis-py/amr.md#L144-L153
+  code: "from redis import RedisCluster; r = RedisCluster(host=<HOST>, port=<PORT>, credential_provider=credential_provider, ssl=True, ...)"
+  note: "RedisCluster is a cluster client, so topology is cluster. The host is a placeholder, and the credential provider alone does not show Azure Managed Redis, so there is no provider."
+  condition:
+    name: store
+    kind: rc.vector_database
+    interface: {type: redis, topology: cluster}
+
+# ---------------- azure_ai_search ----------------
+- id: AZ01-python-hybrid
+  source: https://github.com/Azure/azure-sdk-for-python/blob/2a4456802355a91700a6f00afdac61ccd204cc76/sdk/search/azure-search-documents/samples/sample_query_vector.py#L50-L51 and https://github.com/Azure/azure-sdk-for-python/blob/2a4456802355a91700a6f00afdac61ccd204cc76/sdk/search/azure-search-documents/samples/sample_query_vector.py#L66-L132 and https://github.com/Azure/azure-sdk-for-python/blob/2a4456802355a91700a6f00afdac61ccd204cc76/sdk/search/azure-search-documents/samples/sample_query_vector.py#L233-L247
+  code: "service_endpoint = os.environ['AZURE_SEARCH_SERVICE_ENDPOINT']; key = os.environ['AZURE_SEARCH_API_KEY']; SearchField(name='DescriptionVector', type=SearchFieldDataType.Collection(SearchFieldDataType.SINGLE), vector_search_dimensions=1536, vector_search_profile_name=...); VectorSearch(algorithms=[HnswAlgorithmConfiguration(...), ExhaustiveKnnAlgorithmConfiguration(...)], ...); search_client.search(search_text='historic hotel walk to restaurants and shopping', vector_queries=[VectorizedQuery(...)])"
+  note: "Collection(Edm.Single) is float32. The algorithms set no metric. A SemanticConfiguration is made, but no query uses it, so reranking is not written."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface: {type: azure_ai_search, dimensions: 1536, vectorType: float32, capabilities: [hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: AZURE_SEARCH_SERVICE_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_SEARCH_API_KEY, sensitive: true, required: true}
+
+- id: AZ02-js-two-vector-fields
+  source: https://github.com/Azure/azure-sdk-for-js/blob/9bf58a54a458e26c8a5c2b3aadfc845ba80ab253/sdk/search/search-documents/samples-dev/vectorSearch.ts#L18-L35 and https://github.com/Azure/azure-sdk-for-js/blob/9bf58a54a458e26c8a5c2b3aadfc845ba80ab253/sdk/search/search-documents/samples-dev/setup.ts#L53-L66 and https://github.com/Azure/azure-sdk-for-js/blob/9bf58a54a458e26c8a5c2b3aadfc845ba80ab253/sdk/search/search-documents/samples-dev/setup.ts#L253-L282
+  code: "const endpoint = process.env.ENDPOINT || ''; if (!endpoint) return; new SearchClient(endpoint, TEST_INDEX_NAME, new DefaultAzureCredential()); fields: [{type: 'Collection(Edm.Single)', name: 'descriptionVectorEn', vectorSearchDimensions: 1536, ...}, {type: 'Collection(Edm.Single)', name: 'descriptionVectorFr', vectorSearchDimensions: 1536, ...}]; vectorSearch: {algorithms: [{name: 'vector-search-algorithm', kind: 'hnsw'}], ...}"
+  note: "Two vector fields, so they go under vectors. The code stops without ENDPOINT, so it is required. DefaultAzureCredential reads Azure identity settings itself, which are not listed."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface:
+      type: azure_ai_search
+      vectors:
+        - {dimensions: 1536, vectorType: float32}
+        - {dimensions: 1536, vectorType: float32}
+    configuration:
+      env:
+        - {property: url, name: ENDPOINT, required: true}
+
+- id: AZ03-dotnet-semantic-hybrid
+  source: https://github.com/Azure/azure-sdk-for-net/blob/7fd40f58a9785a8529f83e6fa09ee052dff8a0cf/sdk/search/Azure.Search.Documents/samples/Sample07_VectorSearch_UsingSemanticHybridQuery.md#L11-L67 and https://github.com/Azure/azure-sdk-for-net/blob/7fd40f58a9785a8529f83e6fa09ee052dff8a0cf/sdk/search/Azure.Search.Documents/samples/Sample07_VectorSearch_UsingSemanticHybridQuery.md#L162-L180
+  code: "new VectorSearchField('DescriptionVector', 1536, profile); new VectorSearchField('CategoryVector', 1536, profile); new HnswAlgorithmConfiguration(...); Uri endpoint = new(Environment.GetEnvironmentVariable('SEARCH_ENDPOINT')); new SearchIndexClient(endpoint, new DefaultAzureCredential()); searchClient.SearchAsync<Hotel>('Is there any hotel ...', new SearchOptions {VectorSearch = {Queries = {new VectorizedQuery(...)}}, SemanticSearch = {SemanticConfigurationName = 'my-semantic-config', ...}, QueryType = SearchQueryType.Semantic})"
+  note: "VectorSearchField is float32. Text and a vector query together are hybrid search, and the semantic query type reorders the results with the semantic ranker, which is reranking. OpenAI_ENDPOINT in the same sample is for the embedding model that the code calls itself, which has its own Condition."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface:
+      type: azure_ai_search
+      vectors:
+        - {dimensions: 1536, vectorType: float32}
+        - {dimensions: 1536, vectorType: float32}
+      capabilities: [hybrid_search, reranking]
+    configuration:
+      env:
+        - {property: url, name: SEARCH_ENDPOINT, required: true}
+
+- id: AZ04-dotnet-vectorizer
+  source: https://github.com/Azure/azure-sdk-for-net/blob/7fd40f58a9785a8529f83e6fa09ee052dff8a0cf/sdk/search/Azure.Search.Documents/samples/Sample07_VectorSearch_UsingVectorizableTextQuery.md#L11-L66 and https://github.com/Azure/azure-sdk-for-net/blob/7fd40f58a9785a8529f83e6fa09ee052dff8a0cf/sdk/search/Azure.Search.Documents/samples/Sample07_VectorSearch_UsingVectorizableTextQuery.md#L156-L166
+  code: "new VectorSearchProfile(profile, hnswConfig) {VectorizerName = 'openai'}; new AzureOpenAIVectorizer('openai') {Parameters = new AzureOpenAIVectorizerParameters {ResourceUri = new Uri(Environment.GetEnvironmentVariable('OPENAI_ENDPOINT')), ...}}; Uri endpoint = new(Environment.GetEnvironmentVariable('SEARCH_ENDPOINT')); searchClient.SearchAsync<Hotel>(new SearchOptions {VectorSearch = {Queries = {new VectorizableTextQuery('Top hotels in town') {...}}}})"
+  note: "The vectorizer makes the vectors on the search service, so the capability is integrated_embedding. The code reads the Azure OpenAI address and puts it into the vectorizer, which the search service then calls, so it is listed as vectorizerUrl."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface:
+      type: azure_ai_search
+      vectors:
+        - {dimensions: 1536, vectorType: float32}
+        - {dimensions: 1536, vectorType: float32}
+      capabilities: [integrated_embedding]
+    configuration:
+      env:
+        - {property: url, name: SEARCH_ENDPOINT, required: true}
+        - {property: vectorizerUrl, name: OPENAI_ENDPOINT, required: true}
+
+- id: AZ05-java-hybrid
+  source: https://github.com/Azure/azure-sdk-for-java/blob/1997dd6d53c01654e8be3ba7276db68db9bf2ce4/sdk/search/azure-search-documents/src/samples/java/com/azure/search/documents/VectorSearchExample.java#L67-L76 and https://github.com/Azure/azure-sdk-for-java/blob/1997dd6d53c01654e8be3ba7276db68db9bf2ce4/sdk/search/azure-search-documents/src/samples/java/com/azure/search/documents/VectorSearchExample.java#L116-L131 and https://github.com/Azure/azure-sdk-for-java/blob/1997dd6d53c01654e8be3ba7276db68db9bf2ce4/sdk/search/azure-search-documents/src/samples/java/com/azure/search/documents/VectorSearchExample.java#L209-L219
+  code: "ENDPOINT = Configuration.getGlobalConfiguration().get('AZURE_COGNITIVE_SEARCH_ENDPOINT'); API_KEY = Configuration.getGlobalConfiguration().get('AZURE_COGNITIVE_SEARCH_API_KEY'); new SearchField('DescriptionVector', SearchFieldDataType.collection(SearchFieldDataType.SINGLE)).setVectorSearchDimensions(1536); new HnswAlgorithmConfiguration('my-vector-config'); searchClient.search(new SearchOptions().setSearchText('Top hotels in town').setVectorQueries(vectorizableQuery))"
+  note: "The code names both variables itself and reads them through azure-core Configuration. The semanticHybridSearch method in the same file is not called from main(), so reranking is not written."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface: {type: azure_ai_search, dimensions: 1536, vectorType: float32, capabilities: [hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: AZURE_COGNITIVE_SEARCH_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_COGNITIVE_SEARCH_API_KEY, sensitive: true, required: true}
+
+- id: AZ06-python-binary-and-int8-indexes
+  source: https://github.com/Azure/azure-search-vector-samples/blob/ea17a7604d6f4d67fba50c68b3e0a149aa9c05c0/demo-python/code/conference-demos/ignite-2024/azure-ai-search-cohere-embed-v3.ipynb (file lines 109-118, 271-335 and 388-420)
+  code: "create_or_update_index(..., 'Collection(Edm.Byte)', ...) and create_or_update_index(..., 'Collection(Edm.SByte)', ...), where the field has vector_search_dimensions=1024 and vector_encoding_format=PACKED_BIT for Edm.Byte, HnswParameters(metric=HAMMING for Edm.Byte, else COSINE), and an AzureMachineLearningVectorizer(scoring_uri=AZURE_AI_STUDIO_COHERE_EMBED_ENDPOINT, authentication_key=AZURE_AI_STUDIO_COHERE_EMBED_KEY); search with VectorizableTextQuery"
+  note: "Two indexes, so two Conditions. For packedBit, dimensions counts bits. The vectorizer address and key are read by the code and sent to the search service. Which credential the code uses for the search service depends on a flag, so the key is not required. The endpoint has no fallback, so it is required."
+  conditions:
+    - name: binary
+      kind: rc.vector_database
+      interface: {type: azure_ai_search, dimensions: 1024, metric: hamming, vectorType: binary, capabilities: [integrated_embedding]}
+      configuration:
+        env:
+          - {property: url, name: AZURE_SEARCH_SERVICE_ENDPOINT, required: true}
+          - {property: apiKey, name: AZURE_SEARCH_ADMIN_KEY, sensitive: true}
+          - {property: vectorizerUrl, name: AZURE_AI_STUDIO_COHERE_EMBED_ENDPOINT}
+          - {property: vectorizerApiKey, name: AZURE_AI_STUDIO_COHERE_EMBED_KEY, sensitive: true}
+    - name: int8
+      kind: rc.vector_database
+      interface: {type: azure_ai_search, dimensions: 1024, metric: cosine, vectorType: int8, capabilities: [integrated_embedding]}
+      configuration:
+        env:
+          - {property: url, name: AZURE_SEARCH_SERVICE_ENDPOINT, required: true}
+          - {property: apiKey, name: AZURE_SEARCH_ADMIN_KEY, sensitive: true}
+          - {property: vectorizerUrl, name: AZURE_AI_STUDIO_COHERE_EMBED_ENDPOINT}
+          - {property: vectorizerApiKey, name: AZURE_AI_STUDIO_COHERE_EMBED_KEY, sensitive: true}
+
+- id: AZ07-semantic-kernel-hotels
+  source: https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/azure_ai_search_hotel_samples/1_interact_with_the_collection.py#L24-L62 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/azure_ai_search_hotel_samples/data_model.py#L97-L153 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/semantic_kernel/connectors/azure_ai_search.py#L135-L148
+  code: "AzureAISearchCollection[str, HotelSampleClass](record_type=HotelSampleClass, embedding_generator=OpenAITextEmbedding()); collection.ensure_collection_exists(index=custom_index), where custom_index has two SearchField(type='Collection(Edm.Single)', vector_search_dimensions=1536) fields and HnswAlgorithmConfiguration(name='hnsw'); collection.hybrid_search(query, vector_property_name='DescriptionVector', additional_property_name='Description')"
+  note: "No client and no endpoint are given, so the connector reads AZURE_AI_SEARCH_ENDPOINT (required) and AZURE_AI_SEARCH_API_KEY (needed when no credential is given). The data model sets collection_name='hotel-index', and the connector passes it as index_name, which wins over AZURE_AI_SEARCH_INDEX_NAME, so that variable is not listed. Semantic Kernel hybrid_search sends search_text with a vector query."
+  condition:
+    name: hotels
+    kind: rc.vector_database
+    interface:
+      type: azure_ai_search
+      vectors:
+        - {dimensions: 1536, vectorType: float32}
+        - {dimensions: 1536, vectorType: float32}
+      capabilities: [hybrid_search]
+    configuration:
+      env:
+        - {property: url, name: AZURE_AI_SEARCH_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_AI_SEARCH_API_KEY, sensitive: true, required: true}
+
+- id: AZ08-langchain-semantic-hybrid
+  source: https://github.com/langchain-ai/langchain-community/blob/f425a3ed1933173fb3694b81359d1519c4f82d36/libs/community/tests/integration_tests/vectorstores/test_azuresearch.py#L12-L16 and https://github.com/langchain-ai/langchain-community/blob/f425a3ed1933173fb3694b81359d1519c4f82d36/libs/community/tests/integration_tests/vectorstores/test_azuresearch.py#L65-L89 and https://github.com/langchain-ai/langchain-community/blob/f425a3ed1933173fb3694b81359d1519c4f82d36/libs/community/langchain_community/vectorstores/azuresearch.py#L230-L244
+  code: "vector_store_address = os.getenv('AZURE_SEARCH_ENDPOINT', ''); vector_store_password = os.getenv('AZURE_SEARCH_ADMIN_KEY', ''); access_token = os.getenv('AZURE_SEARCH_ACCESS_TOKEN', ''); AzureSearch(azure_search_endpoint=vector_store_address, azure_search_key=vector_store_password, azure_ad_access_token=access_token, index_name=..., embedding_function=..., semantic_configuration_name='default'); vector_store.semantic_hybrid_search(query=\"What's Azure Search?\", k=3)"
+  note: "semantic_hybrid_search is hybrid search with the semantic ranker. Each variable falls back to an empty string. An empty endpoint cannot work, so AZURE_SEARCH_ENDPOINT is required. The wrapper uses the key whenever it is not None, and an empty string is not None, so it always uses the key and never the token (azuresearch.py L230-L244). So AZURE_SEARCH_ADMIN_KEY is required, and AZURE_SEARCH_ACCESS_TOKEN changes nothing and is not listed. The wrapper makes the index with cosine by default, which is not written. The AZURESEARCH_FIELDS_* variables of the wrapper are field names with defaults, so they are not listed."
+  condition:
+    name: embeddings
+    kind: rc.vector_database
+    interface: {type: azure_ai_search, capabilities: [hybrid_search, reranking]}
+    configuration:
+      env:
+        - {property: url, name: AZURE_SEARCH_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_SEARCH_ADMIN_KEY, sensitive: true, required: true}
+
+- id: AZ09-semantic-kernel-complex-memory
+  source: https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/complex_memory.py#L49-L129 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/complex_memory.py#L196-L216 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/complex_memory.py#L244-L252
+  code: "@vectorstoremodel(collection_name='test') class DataModel: embedding: Annotated[..., VectorStoreField('vector', dimensions=1536, type='float')]; collections = {'ai_search': lambda: AzureAISearchCollection[str, DataModel](record_type=DataModel), 'postgres': ..., 'redis_json': ..., 'qdrant': ..., 'in_memory': ..., ...}; parser.add_argument('--collection', default='in_memory', choices=collections.keys()); args.collection = 'ai_search'; record_collection.hybrid_search(values=search_text, ...)"
+  note: "The script sets the collection to ai_search right after it parses the arguments, so the code always uses Azure AI Search. The size is fixed on the data model. No distance_function is written, so metric is left out. The field has type='float', which the connector maps to Collection(Edm.Single), so vectorType is float32. The connector reads the endpoint and API key from AZURE_AI_SEARCH_* variables. The data model sets collection_name='test', which wins over AZURE_AI_SEARCH_INDEX_NAME, so that variable is not listed."
+  condition:
+    name: records
+    kind: rc.vector_database
+    interface: {type: azure_ai_search, dimensions: 1536, vectorType: float32, capabilities: [hybrid_search]}
+    configuration:
+      env:
+        - {property: url, name: AZURE_AI_SEARCH_ENDPOINT, required: true}
+        - {property: apiKey, name: AZURE_AI_SEARCH_API_KEY, sensitive: true, required: true}
+
+# ---------------- any ----------------
+- id: AN01-langchain-retrieval-agent
+  source: https://github.com/langchain-ai/retrieval-agent-template/blob/bf0b20c0bcb74044303e90522a7162f67a3a0a0b/src/retrieval_graph/retrieval.py#L42-L135
+  code: "match configuration.retriever_provider: 'elastic' | 'elastic-local' -> ElasticsearchStore(es_url=os.environ['ELASTICSEARCH_URL'], es_api_key=os.environ['ELASTICSEARCH_API_KEY'] or es_user/es_password from os.environ); 'pinecone' -> PineconeVectorStore.from_existing_index(os.environ['PINECONE_INDEX_NAME'], ...); 'mongodb' -> MongoDBAtlasVectorSearch.from_connection_string(os.environ['MONGODB_URI'], ...)"
+  note: "The store is picked at run time, so the type is any. Each choice is one list under alternatives, and the code shows which store each list reaches, so each list has a type. retriever_provider is a LangGraph setting, not an environment variable, so no list has a selector. langchain-pinecone reads PINECONE_API_KEY itself and stops with an error without it. It makes a Pinecone client with no address, so the Pinecone SDK also reads PINECONE_CONTROLLER_HOST, which is optional."
+  condition:
+    name: retriever
+    kind: rc.vector_database
+    interface: {type: any}
+    configuration:
+      alternatives:
+        - type: elasticsearch
+          env:
+            - {property: url, name: ELASTICSEARCH_URL, required: true}
+            - {property: apiKey, name: ELASTICSEARCH_API_KEY, sensitive: true, required: true}
+        - type: elasticsearch
+          env:
+            - {property: url, name: ELASTICSEARCH_URL, required: true}
+            - {property: user, name: ELASTICSEARCH_USER, required: true}
+            - {property: password, name: ELASTICSEARCH_PASSWORD, sensitive: true, required: true}
+        - type: pinecone
+          env:
+            - {property: index, name: PINECONE_INDEX_NAME, required: true}
+            - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+            - {property: url, name: PINECONE_CONTROLLER_HOST}
+        - type: mongodb
+          env:
+            - {property: url, name: MONGODB_URI, sensitive: true, required: true}
+
+- id: AN02-langchain-rag-research-agent
+  source: https://github.com/langchain-ai/rag-research-agent-template/blob/39f3ce6ad9cac90ce10d6f93890511fa67a51885/src/shared/retrieval.py#L40-L118
+  code: "make_retriever: match configuration.retriever_provider: 'elastic' | 'elastic-local' -> ElasticsearchStore(...os.environ['ELASTICSEARCH_URL']...); 'pinecone' -> PineconeVectorStore.from_existing_index(os.environ['PINECONE_INDEX_NAME'], ...); 'mongodb' -> MongoDBAtlasVectorSearch.from_connection_string(os.environ['MONGODB_URI'], ...)"
+  note: "Same shape as AN01, in a second LangChain template."
+  condition:
+    name: retriever
+    kind: rc.vector_database
+    interface: {type: any}
+    configuration:
+      alternatives:
+        - type: elasticsearch
+          env:
+            - {property: url, name: ELASTICSEARCH_URL, required: true}
+            - {property: apiKey, name: ELASTICSEARCH_API_KEY, sensitive: true, required: true}
+        - type: elasticsearch
+          env:
+            - {property: url, name: ELASTICSEARCH_URL, required: true}
+            - {property: user, name: ELASTICSEARCH_USER, required: true}
+            - {property: password, name: ELASTICSEARCH_PASSWORD, sensitive: true, required: true}
+        - type: pinecone
+          env:
+            - {property: index, name: PINECONE_INDEX_NAME, required: true}
+            - {property: apiKey, name: PINECONE_API_KEY, sensitive: true, required: true}
+            - {property: url, name: PINECONE_CONTROLLER_HOST}
+        - type: mongodb
+          env:
+            - {property: url, name: MONGODB_URI, sensitive: true, required: true}
+
+- id: AN03-spring-ai-injected-store
+  source: https://github.com/spring-projects/spring-ai/blob/c63573860c4d3037d5aee531af98da07ff6c7af0/spring-ai-docs/src/main/antora/modules/ROOT/pages/integrations/vector-stores/pgvector.adoc#L122-L135
+  code: "@Autowired VectorStore vectorStore; vectorStore.add(documents); vectorStore.similaritySearch(SearchRequest.builder().query(\"Spring\").topK(5).build())"
+  note: "The Java code gets a VectorStore and does not show which one. The store, its size and its metric are set in the build file and in application.yml, not in the code."
+  condition:
+    name: vector-store
+    kind: rc.vector_database
+    interface: {type: any}
+
+- id: AN04-semantic-kernel-store-table
+  source: https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/complex_memory.py#L103-L125 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/samples/concepts/memory/complex_memory.py#L247 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/semantic_kernel/connectors/azure_ai_search.py#L135-L148 and https://github.com/microsoft/semantic-kernel/blob/b01e723e1e8f314ffe84256d36cefd4d209c3242/python/semantic_kernel/connectors/redis.py#L198-L208
+  code: "collections = {'ai_search': lambda: AzureAISearchCollection[str, DataModel](record_type=DataModel), 'redis_json': lambda: RedisJsonCollection[str, DataModel](record_type=DataModel, prefix_collection_name_to_key_names=True)}; parser.add_argument('--collection', choices=collections.keys()); main(collection=args.collection)"
+  note: "The store table of the Semantic Kernel sample, cut down to two entries, with the --collection argument deciding. The code shows which store each entry reaches, and each connector reads its own variables when it gets no client, so each list has a type. The choice is a command-line argument, not an environment variable, so there is no selector. The top-level fields would apply to whichever store is picked. The data model names the collection, so AZURE_AI_SEARCH_INDEX_NAME is not listed."
+  condition:
+    name: records
+    kind: rc.vector_database
+    interface: {type: any, dimensions: 1536}
+    configuration:
+      alternatives:
+        - type: azure_ai_search
+          env:
+            - {property: url, name: AZURE_AI_SEARCH_ENDPOINT, required: true}
+            - {property: apiKey, name: AZURE_AI_SEARCH_API_KEY, sensitive: true, required: true}
+        - type: redis
+          env:
+            - {property: url, name: REDIS_CONNECTION_STRING, sensitive: true, required: true}
+
+# ---------------- Negative cases: the extension must reject these ----------------
+- id: X-PG1-metric-not-in-list
+  expect: fail
+  reason: "chebyshev is not a pgvector metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pgvector, dimensions: 3, metric: chebyshev}}
+- id: X-PG2-vectors-and-dimensions
+  expect: fail
+  reason: "vectors is not used together with dimensions at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pgvector, dimensions: 3, vectors: [{dimensions: 3}, {dimensions: 3, vectorType: float16}]}}
+- id: X-PG3-vectortype-int8
+  expect: fail
+  reason: "pgvector has no int8 vectorType"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pgvector, vectorType: int8}}
+- id: X-PG4-bad-env-name
+  expect: fail
+  reason: "an environment variable name has no dots or dashes"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pgvector}, configuration: {env: [{property: password, name: spring.datasource.password}]}}
+- id: X-PG5-provider-twice
+  expect: fail
+  reason: "provider is said on the interface or on the alternatives, not both"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pgvector, provider: neon}, configuration: {alternatives: [{provider: neon, env: [{property: url, name: DATABASE_URL, sensitive: true}]}, {env: [{property: host, name: PGHOST}]}]}}
+
+- id: X-QD1-metric-hamming
+  expect: fail
+  reason: "hamming is not a qdrant metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, metric: hamming}}
+- id: X-QD2-protocol-rest
+  expect: fail
+  reason: "protocol is grpc or http"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, protocol: rest}}
+- id: X-QD3-vectortype-turbo16
+  expect: fail
+  reason: "turbo16 is not in the qdrant vectorType list"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, dimensions: 1024, vectorType: turbo16}}
+- id: X-QD4-vectors-one-entry
+  expect: fail
+  reason: "vectors needs two or more entries; one vector goes at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, vectors: [{dimensions: 4, metric: cosine}]}}
+- id: X-QD5-vector-name
+  expect: fail
+  reason: "vector entries are closed; vector names are not written"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, vectors: [{name: image, dimensions: 4}, {name: text, dimensions: 5}]}}
+
+- id: X-PC1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not a pinecone metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone, metric: manhattan}}
+- id: X-PC2-native-metric-name
+  expect: fail
+  reason: "metric uses the normal name dot_product, not the native name dotproduct"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone, metric: dotproduct}}
+- id: X-PC3-provider-on-pinecone
+  expect: fail
+  reason: "pinecone runs only as a managed service, so provider is not a field of this type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone, provider: pinecone}}
+- id: X-PC4-vectors-on-pinecone
+  expect: fail
+  reason: "vectors is not a field of pinecone"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone, vectors: [{dimensions: 3}, {dimensions: 4}]}}
+- id: X-PC5-provider-in-alternatives
+  expect: fail
+  reason: "alternatives items on pinecone take no provider"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone}, configuration: {alternatives: [{provider: pinecone, env: [{property: apiKey, name: PINECONE_API_KEY}]}, {env: [{property: apiKey, name: PC_KEY}]}]}}
+
+- id: X-WV1-vectortype-on-weaviate
+  expect: fail
+  reason: "vectorType is not a field of weaviate"
+  condition: {name: a, kind: rc.vector_database, interface: {type: weaviate, vectorType: float32}}
+- id: X-WV2-metric-jaccard
+  expect: fail
+  reason: "jaccard is not a weaviate metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: weaviate, metric: jaccard}}
+- id: X-WV3-module-python-name
+  expect: fail
+  reason: "modules use the Weaviate module name, such as text2vec-openai, not the Python helper name"
+  condition: {name: a, kind: rc.vector_database, interface: {type: weaviate, modules: [text2vec_openai]}}
+- id: X-WV4-vectors-and-metric
+  expect: fail
+  reason: "vectors is not used together with metric at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: weaviate, metric: cosine, vectors: [{metric: cosine}, {metric: dot_product}]}}
+
+- id: X-MV1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not a milvus metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: milvus, metric: manhattan}}
+- id: X-MV2-vectortype-uint8
+  expect: fail
+  reason: "uint8 is not a milvus vectorType"
+  condition: {name: a, kind: rc.vector_database, interface: {type: milvus, vectorType: uint8}}
+- id: X-MV3-vector-entry-bad-metric
+  expect: fail
+  reason: "every vectors entry uses the metric list of the type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: milvus, vectors: [{dimensions: 8, metric: BM25}, {dimensions: 8, metric: euclidean}]}}
+- id: X-MV4-provider-twice
+  expect: fail
+  reason: "provider is said on the interface or on the alternatives, not both"
+  condition: {name: a, kind: rc.vector_database, interface: {type: milvus, provider: zilliz_cloud}, configuration: {alternatives: [{provider: zilliz_cloud, env: [{property: url, name: ZILLIZ_URI}]}, {env: [{property: url, name: MILVUS_URI}]}]}}
+
+- id: X-OS1-metric-jaccard
+  expect: fail
+  reason: "jaccard is not an opensearch metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: opensearch, metric: jaccard}}
+- id: X-OS2-native-space-type
+  expect: fail
+  reason: "metric uses the normal name cosine, not the native space_type cosinesimil"
+  condition: {name: a, kind: rc.vector_database, interface: {type: opensearch, metric: cosinesimil}}
+- id: X-OS3-cloud-on-opensearch
+  expect: fail
+  reason: "cloud is a field of pinecone only"
+  condition: {name: a, kind: rc.vector_database, interface: {type: opensearch, cloud: aws}}
+- id: X-OS4-region-upper-case
+  expect: fail
+  reason: "region is lower case, as in us-west-2"
+  condition: {name: a, kind: rc.vector_database, interface: {type: opensearch, provider: amazon_opensearch_service, region: US_WEST_2}}
+
+- id: X-CH1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not a chroma metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: chroma, metric: manhattan}}
+- id: X-CH2-vectors-on-chroma
+  expect: fail
+  reason: "vectors is not a field of chroma"
+  condition: {name: a, kind: rc.vector_database, interface: {type: chroma, vectors: [{dimensions: 3}, {dimensions: 4}]}}
+- id: X-CH3-one-alternative
+  expect: fail
+  reason: "alternatives needs two or more lists"
+  condition: {name: a, kind: rc.vector_database, interface: {type: chroma}, configuration: {alternatives: [{env: [{property: apiKey, name: CHROMA_API_KEY}]}]}}
+- id: X-CH4-value-in-env
+  expect: fail
+  reason: "names only, never values"
+  condition: {name: a, kind: rc.vector_database, interface: {type: chroma, provider: chroma_cloud}, configuration: {env: [{property: apiKey, name: CHROMA_API_KEY, value: secret}]}}
+
+- id: X-AN1-region-on-any
+  expect: fail
+  reason: "the store is not known, so any has no region"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any, region: us-east-1}}
+- id: X-AN2-provider-on-any
+  expect: fail
+  reason: "the store is not known, so any has no provider"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any, provider: amazon_rds}}
+- id: X-AN3-provider-in-alternatives
+  expect: fail
+  reason: "alternatives items on any take no provider"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any}, configuration: {alternatives: [{provider: pinecone, env: [{property: apiKey, name: PINECONE_API_KEY}]}, {env: [{property: url, name: MONGODB_URI}]}]}}
+- id: X-AN4-native-metric-l2
+  expect: fail
+  reason: "metric uses the normal name euclidean, not l2"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any, metric: l2}}
+- id: X-AN5-env-and-alternatives
+  expect: fail
+  reason: "configuration has env or alternatives, not both"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any}, configuration: {env: [{property: url, name: A}], alternatives: [{env: [{property: url, name: B}]}, {env: [{property: url, name: C}]}]}}
+- id: X-AN6-property-snake-case
+  expect: fail
+  reason: "property is camelCase"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any}, configuration: {env: [{property: api_key, name: PINECONE_API_KEY}]}}
+
+- id: X-AN7-alternative-type-any
+  expect: fail
+  reason: "the type on an alternative names a concrete store, never any"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any}, configuration: {alternatives: [{type: any, env: [{property: url, name: A}]}, {env: [{property: url, name: B}]}]}}
+- id: X-AN8-alternative-type-unknown
+  expect: fail
+  reason: "the type on an alternative must be an interface type of this kind; elastic is not"
+  condition: {name: a, kind: rc.vector_database, interface: {type: any}, configuration: {alternatives: [{type: elastic, env: [{property: url, name: ELASTICSEARCH_URL}]}, {type: pinecone, env: [{property: apiKey, name: PINECONE_API_KEY}]}]}}
+- id: X-PC6-alternative-type-on-pinecone
+  expect: fail
+  reason: "only alternatives under the type any take a type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: pinecone}, configuration: {alternatives: [{type: pinecone, env: [{property: apiKey, name: PINECONE_API_KEY}]}, {env: [{property: apiKey, name: PC_KEY}]}]}}
+
+- id: X-ES1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not an elasticsearch metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: elasticsearch, metric: manhattan}}
+- id: X-ES2-vectortype-float16
+  expect: fail
+  reason: "Elasticsearch has no float16 element_type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: elasticsearch, vectorType: float16}}
+- id: X-ES3-vectors-one-entry
+  expect: fail
+  reason: "vectors needs two or more entries"
+  condition: {name: a, kind: rc.vector_database, interface: {type: elasticsearch, vectors: [{dimensions: 3, metric: euclidean}]}}
+- id: X-ES4-vectors-and-dimensions
+  expect: fail
+  reason: "vectors is not used together with dimensions at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: elasticsearch, dimensions: 3, vectors: [{dimensions: 3}, {dimensions: 5}]}}
+- id: X-ES5-endpoint-without-dot
+  expect: fail
+  reason: "inferenceEndpoints holds preconfigured endpoint IDs, which start with a dot"
+  condition: {name: a, kind: rc.vector_database, interface: {type: elasticsearch, inferenceEndpoints: [my-endpoint]}}
+- id: X-ES6-endpoints-on-opensearch
+  expect: fail
+  reason: "inferenceEndpoints is a field of elasticsearch only"
+  condition: {name: a, kind: rc.vector_database, interface: {type: opensearch, inferenceEndpoints: [.elser-2-elasticsearch]}}
+
+- id: X-MG1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not a mongodb metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, metric: manhattan}}
+- id: X-MG2-metric-hamming
+  expect: fail
+  reason: "hamming is not a mongodb metric; binary vectors use euclidean"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, metric: hamming}}
+- id: X-MG3-metric-jaccard
+  expect: fail
+  reason: "jaccard is not a mongodb metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, metric: jaccard}}
+- id: X-MG4-vectortype-float16
+  expect: fail
+  reason: "a BinData vector has no float16 subtype"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, vectorType: float16}}
+- id: X-MG5-vectortype-uint8
+  expect: fail
+  reason: "a BinData vector has no uint8 subtype"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, vectorType: uint8}}
+- id: X-MG6-vectortype-bfloat16
+  expect: fail
+  reason: "a BinData vector has no bfloat16 subtype"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, vectorType: bfloat16}}
+- id: X-MG7-vectors-one-entry
+  expect: fail
+  reason: "vectors needs two or more entries"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, vectors: [{dimensions: 2048, metric: dot_product}]}}
+- id: X-MG8-vectors-and-dimensions
+  expect: fail
+  reason: "vectors is not used together with dimensions at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: mongodb, dimensions: 2048, vectors: [{dimensions: 2048}, {dimensions: 1536}]}}
+
+- id: X-RD1-metric-manhattan
+  expect: fail
+  reason: "manhattan is not a redis metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, metric: manhattan}}
+- id: X-RD2-metric-hamming
+  expect: fail
+  reason: "hamming is not a redis metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, metric: hamming}}
+- id: X-RD3-vectortype-binary
+  expect: fail
+  reason: "the Redis Query Engine has no binary vector type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, vectorType: binary}}
+- id: X-RD4-topology-standalone
+  expect: fail
+  reason: "topology is cluster or sentinel; a client with one address leaves it out"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, topology: standalone}}
+- id: X-RD5-vectors-one-entry
+  expect: fail
+  reason: "vectors needs two or more entries"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, vectors: [{dimensions: 3, metric: cosine}]}}
+- id: X-RD6-vectors-and-dimensions
+  expect: fail
+  reason: "vectors is not used together with dimensions at the top of the interface"
+  condition: {name: a, kind: rc.vector_database, interface: {type: redis, dimensions: 3, vectors: [{dimensions: 3}, {dimensions: 2}]}}
+- id: X-RD7-topology-on-qdrant
+  expect: fail
+  reason: "topology is a field of redis only"
+  condition: {name: a, kind: rc.vector_database, interface: {type: qdrant, topology: cluster}}
+
+- id: X-AZ1-metric-dot
+  expect: fail
+  reason: "metric uses the normal name dot_product, not dot"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, metric: dot}}
+- id: X-AZ2-metric-manhattan
+  expect: fail
+  reason: "manhattan is not an azure_ai_search metric"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, metric: manhattan}}
+- id: X-AZ3-vectortype-uint8
+  expect: fail
+  reason: "Azure AI Search has no uint8 vector type; Collection(Edm.Byte) is only for packedBit binary vectors"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, vectorType: uint8}}
+- id: X-AZ4-vectortype-bfloat16
+  expect: fail
+  reason: "Azure AI Search has no bfloat16 vector type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, vectorType: bfloat16}}
+- id: X-AZ5-provider
+  expect: fail
+  reason: "Azure AI Search runs only as a Microsoft managed service, so provider is not a field of this type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, provider: azure}}
+- id: X-AZ6-region
+  expect: fail
+  reason: "the address of Azure AI Search has no region, so region is not a field of this type"
+  condition: {name: a, kind: rc.vector_database, interface: {type: azure_ai_search, region: eastus}}
