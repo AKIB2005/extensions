@@ -1,0 +1,418 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsExtensionDefinition
+metadata:
+  id: https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml
+  version: 0.1.0
+  description: |-
+    Use this extension when your workload keeps vectors in a vector database and searches them, for example to
+    find the texts that are closest to a question in a RAG or agent workload.
+
+    The profile comes from the code. A Condition of this kind says what your code does: which database API it
+    uses, and what it fixes itself, such as the size of the vectors, the way to compare them, or the managed
+    service. Anything the code leaves open is left out, and the platform decides it. Never fill in a default of
+    the database or the SDK: if the code does not write the metric, leave metric out.
+
+    Your code is written for the API of one database. Code written for one database API cannot talk to another.
+    That API is the interface type. There is one interface type for each database API:
+
+    - pgvector: PostgreSQL with the pgvector extension, used through SQL.
+
+    The interface can also say:
+
+    - dimensions: how many numbers each vector has, when the code writes it.
+    - metric: how the database compares vectors, such as cosine, when the code writes it.
+    - vectorType: the type of each number in a vector, such as float16, when the code writes it.
+    - vectors: the dimensions, metric and vectorType of each vector, when the code keeps several vectors for each
+      item.
+    - capabilities: database features that the code uses, such as hybrid_search or sparse_vectors.
+    - provider and region: the managed service and the region, when the code fixes them.
+
+    The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
+    database, such as PGPASSWORD. It lists only the names, never the values. The platform puts the values in them.
+    If the code picks the database at run time from the environment, configuration has one list for each choice,
+    under alternatives.
+
+    Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
+    name.
+spec:
+  kinds:
+    - name: rc.vector_database
+      description: |-
+        Your workload keeps vectors in a vector database and searches them, using the API that the interface type
+        names.
+
+        Example: a Python service that calls psycopg.connect(dbname='pgvector_example'), creates a table with an
+        embedding vector(1536) column, and sorts rows with the <=> operator, which is cosine distance in pgvector. The
+        vector column type keeps numbers with single precision, so vectorType is float32. psycopg uses libpq, which
+        reads the host, port, user and password from PGHOST, PGPORT, PGUSER and PGPASSWORD, because the code does not
+        give them.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: pgvector
+          dimensions: 1536
+          metric: cosine
+          vectorType: float32
+        configuration:
+          env:
+            - property: host
+              name: PGHOST
+            - property: port
+              name: PGPORT
+            - property: user
+              name: PGUSER
+            - property: password
+              name: PGPASSWORD
+              sensitive: true
+        ```
+  interfaceTypes:
+    - name: pgvector
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses PostgreSQL with the pgvector extension. It talks SQL to Postgres: vectors are columns of
+        type vector, halfvec, bit or sparsevec, and the distance is an SQL operator such as <-> or <=>. Any Postgres
+        driver works, such as psycopg, asyncpg, node-postgres, pgx or JDBC. Code that makes a wrapper for pgvector,
+        such as PGVectorStore from LangChain or LlamaIndex, also uses this type.
+
+        libpq (used by psycopg), asyncpg, node-postgres, Postgres.js, pgx, lib/pq and sqlx read PGHOST, PGPORT,
+        PGDATABASE, PGUSER and PGPASSWORD for each setting that the code does not give. pgjdbc, rust-postgres and
+        pg8000 read none of them. No driver reads DATABASE_URL: list it only when your code reads it, and mark it
+        sensitive when it holds a password.
+
+        Hybrid search with pgvector is plain SQL: Postgres full-text search next to a vector operator. Postgres does
+        that itself, so do not write hybrid_search under capabilities for this type.
+
+        Example: a Node.js service that makes new pg.Client({database: 'pgvector_example'}), creates a table with an
+        embedding bit(2048) column for binary embeddings, and sorts rows with the <~> operator, which is Hamming
+        distance. node-postgres reads the host, port, user and password from PGHOST, PGPORT, PGUSER and PGPASSWORD,
+        because the code does not give them.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: pgvector
+          dimensions: 2048
+          metric: hamming
+          vectorType: binary
+        configuration:
+          env:
+            - property: host
+              name: PGHOST
+            - property: port
+              name: PGPORT
+            - property: user
+              name: PGUSER
+            - property: password
+              name: PGPASSWORD
+              sensitive: true
+        ```
+
+        Example: a Python service that calls PGVectorStore.from_params from LlamaIndex with host="localhost",
+        port=5432, embed_dim=1536 and use_halfvec=True, which keeps each vector in a halfvec column. The wrapper has
+        no setting for the metric: it always sorts rows by cosine_distance, so the metric is cosine. The address is
+        written in the code, so there is no configuration.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: pgvector
+          dimensions: 1536
+          metric: cosine
+          vectorType: float16
+        ```
+  interfaceFields:
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: How many numbers each vector has, when your code writes it, in a column type such as vector(1536),
+        or in an ORM type such as VECTOR(1536). Leave it out if the code does not write it, for example when it only searches,
+        or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        manhattan, hamming, jaccard. Leave it out if the code does not write it. Never fill in a default of the database
+        or the SDK. The operator or function in the query decides the metric, because it decides the order of the results.
+        If every query on a column uses the same operator, write that metric. If the queries on one column use more than
+        one metric, such as a Hamming search on binary_quantize(embedding) followed by a <=> re-rank, or <=> in one place
+        and <-> in another, leave metric out. If no query is visible, use the index class, such as vector_cosine_ops,
+        or the DistanceStrategy of the wrapper. If the index class and the query do not match, the query wins.'
+    - name: vectorType
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: 'The type of each number in a vector, when your code writes it. Values: float32, float16, binary. Write
+        it whenever the code names the number type, also when that is float32. Leave it out if the code does not write
+        it. Sparse vectors are not a vectorType: write the capability sparse_vectors instead.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions, metric and vectorType. Do not use it together
+        with dimensions, metric or vectorType at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: 'Database features that your code uses, each one once. Known values: sparse_vectors (vectors that store
+        only their non-zero numbers). Other values are allowed: a platform that does not know a value reports that it
+        cannot meet it.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: 'The managed service, when your code ties itself to one service. The code shows it with a host name
+        of the service written in the code, such as one that ends in .rds.amazonaws.com. CREATE EXTENSION pg_diskann,
+        or an index USING diskann, ties the code to azure_database_for_postgresql. Write it even when the address itself
+        comes from the environment. Leave it out when nothing in the code ties it to one service, for example when the
+        code only reads an address from the environment. Lower case words joined by _. Known values: amazon_rds, amazon_aurora,
+        google_cloud_sql, google_alloydb, azure_database_for_postgresql, supabase, neon. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: pgvector
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment.
+  fieldValues:
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: pgvector
+      values: [cosine, dot_product, euclidean, manhattan, hamming, jaccard]
+      valueDescriptions:
+        cosine: 'Cosine distance: the <=> operator, the vector_cosine_ops index class, or cosine_distance.'
+        dot_product: 'Inner product: the <#> operator, the vector_ip_ops index class, or max_inner_product.'
+        euclidean: 'Euclidean (L2) distance: the <-> operator, the vector_l2_ops index class, or l2_distance.'
+        manhattan: 'Manhattan (L1) distance: the <+> operator, the vector_l1_ops index class, or l1_distance.'
+        hamming: 'Hamming distance between bit vectors: the <~> operator, the bit_hamming_ops index class, or hamming_distance.'
+        jaccard: 'Jaccard distance between bit vectors: the <%> operator, the bit_jaccard_ops index class, or jaccard_distance.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: pgvector
+      values: [cosine, dot_product, euclidean, manhattan, hamming, jaccard]
+      valueDescriptions:
+        cosine: 'Cosine distance: the <=> operator, the vector_cosine_ops index class, or cosine_distance.'
+        dot_product: 'Inner product: the <#> operator, the vector_ip_ops index class, or max_inner_product.'
+        euclidean: 'Euclidean (L2) distance: the <-> operator, the vector_l2_ops index class, or l2_distance.'
+        manhattan: 'Manhattan (L1) distance: the <+> operator, the vector_l1_ops index class, or l1_distance.'
+        hamming: 'Hamming distance between bit vectors: the <~> operator, the bit_hamming_ops index class, or hamming_distance.'
+        jaccard: 'Jaccard distance between bit vectors: the <%> operator, the bit_jaccard_ops index class, or jaccard_distance.'
+    - field: interface.vectorType
+      targetKind: rc.vector_database
+      targetType: pgvector
+      values: [float32, float16, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: the vector column type, such as vector(1536).'
+        float16: 'Numbers with half precision: the halfvec column type, such as halfvec(1536).'
+        binary: 'One bit for each number: the bit column type, such as bit(1024).'
+    - field: interface.vectors[].vectorType
+      targetKind: rc.vector_database
+      targetType: pgvector
+      values: [float32, float16, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: the vector column type, such as vector(1536).'
+        float16: 'Numbers with half precision: the halfvec column type, such as halfvec(1536).'
+        binary: 'One bit for each number: the bit column type, such as bit(1024).'
+  schemas:
+    - id: rc-vector-database-pgvector
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: pgvector
+      description: Checks the interface of a Condition of type pgvector. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: pgvector
+                description: Always pgvector.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, in a column type such as vector(1536),
+                  or in an ORM type such as VECTOR(1536). Leave it out if the code does not write it, for example when
+                  it only searches, or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean, manhattan, hamming, jaccard]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, manhattan, hamming, jaccard. Leave it out if the code does not write it. Never fill in a
+                  default of the database or the SDK. The operator or function in the query decides the metric, because
+                  it decides the order of the results. If every query on a column uses the same operator, write that metric.
+                  If the queries on one column use more than one metric, such as a Hamming search on binary_quantize(embedding)
+                  followed by a <=> re-rank, or <=> in one place and <-> in another, leave metric out. If no query is
+                  visible, use the index class, such as vector_cosine_ops, or the DistanceStrategy of the wrapper. If
+                  the index class and the query do not match, the query wins.'
+              vectorType:
+                type: string
+                enum: [float32, float16, binary]
+                description: 'The type of each number in a vector, when your code writes it. Values: float32, float16,
+                  binary. Write it whenever the code names the number type, also when that is float32. Leave it out if
+                  the code does not write it. Sparse vectors are not a vectorType: write the capability sparse_vectors
+                  instead.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum: [cosine, dot_product, euclidean, manhattan, hamming, jaccard]
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, manhattan, hamming, jaccard.'
+                    vectorType:
+                      type: string
+                      enum: [float32, float16, binary]
+                      description: 'The type of each number in this vector, when your code writes it. Values: float32,
+                        float16, binary.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions, metric and vectorType.
+                  Do not use it together with dimensions, metric or vectorType at the top of the interface. Vector names
+                  are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: sparse_vectors (vectors
+                  that store only their non-zero numbers). Other values are allowed: a platform that does not know a value
+                  reports that it cannot meet it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with a
+                  host name of the service written in the code, such as one that ends in .rds.amazonaws.com. CREATE EXTENSION
+                  pg_diskann, or an index USING diskann, ties the code to azure_database_for_postgresql. Write it even
+                  when the address itself comes from the environment. Leave it out when nothing in the code ties it to
+                  one service, for example when the code only reads an address from the environment. Lower case words
+                  joined by _. Known values: amazon_rds, amazon_aurora, google_cloud_sql, google_alloydb, azure_database_for_postgresql,
+                  supabase, neon. Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment.
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+                - required: [vectors, vectorType]
+                  description: The interface has both vectors and vectorType.
+              description: vectors is not used together with dimensions, metric or vectorType at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-pgvector-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: pgvector
+      description: Checks the configuration field of a Condition of type pgvector.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as PGPASSWORD.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
+  conditionFields:
+    - name: configuration
+      appliesToKinds: [rc.vector_database]
+      appliesToInterfaceTypes: [pgvector]
+      description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
+        such as its address, user, password or API key. Names only, never values.
