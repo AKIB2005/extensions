@@ -27,6 +27,7 @@ metadata:
     - mongodb: MongoDB Vector Search, on MongoDB Atlas, Atlas Local or self-managed MongoDB.
     - redis: the Redis Query Engine vector API, which Redis 8, Redis Stack, Valkey with Valkey Search and managed
       Redis services offer.
+    - azure_ai_search: the Azure AI Search API.
 
     The interface can also say:
 
@@ -543,6 +544,65 @@ spec:
           type: redis
           topology: sentinel
         ```
+    - name: azure_ai_search
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses Azure AI Search: an index with vector fields such as Collection(Edm.Single), used through
+        the Azure AI Search REST API or the azure-search-documents SDK (Python, JavaScript, .NET, Java). It runs only
+        as a Microsoft managed service, and its address has no region in it, so this type has no provider and no
+        region. Wrappers that use this type: LangChain AzureSearch, LlamaIndex AzureAISearchVectorStore, Semantic
+        Kernel AzureAISearchCollection, and Spring AI AzureVectorStore when it is built in code.
+
+        The search SDKs read no environment variables. Semantic Kernel reads AZURE_AI_SEARCH_ENDPOINT and
+        AZURE_AI_SEARCH_API_KEY when the code does not give them. It reads AZURE_AI_SEARCH_INDEX_NAME only when
+        neither the code nor the data model gives a collection name. An address or key that the code reads and puts
+        into a vectorizer, such as an Azure OpenAI endpoint, is listed too, because the search service uses it. Give
+        such an address the property vectorizerUrl, and such a key the property vectorizerApiKey.
+
+        Example: a Python service that reads AZURE_SEARCH_SERVICE_ENDPOINT and AZURE_SEARCH_API_KEY with
+        os.environ[...], creates an index with a SearchField of type Collection(SearchFieldDataType.SINGLE) and
+        vector_search_dimensions=1536, and searches with search_text and vector_queries together. The HNSW algorithm
+        sets no metric.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: azure_ai_search
+          dimensions: 1536
+          vectorType: float32
+          capabilities: [hybrid_search]
+        configuration:
+          env:
+            - property: url
+              name: AZURE_SEARCH_SERVICE_ENDPOINT
+              required: true
+            - property: apiKey
+              name: AZURE_SEARCH_API_KEY
+              sensitive: true
+              required: true
+        ```
+
+        Example: a .NET service that reads SEARCH_ENDPOINT with Environment.GetEnvironmentVariable, signs in with
+        DefaultAzureCredential, creates an index with two VectorSearchField fields of size 1536, and searches with a
+        text, a VectorizedQuery and QueryType = SearchQueryType.Semantic. The semantic ranker reorders the results,
+        which is the capability reranking. The Azure credentials are not listed.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: azure_ai_search
+          vectors:
+            - dimensions: 1536
+              vectorType: float32
+            - dimensions: 1536
+              vectorType: float32
+          capabilities: [hybrid_search, reranking]
+        configuration:
+          env:
+            - property: url
+              name: SEARCH_ENDPOINT
+              required: true
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -1026,6 +1086,45 @@ spec:
       description: 'How the Redis client reaches the server, when the client class fixes it: cluster or sentinel. Leave
         it out for a client with one address, such as redis.Redis, NewClient or createClient. A cluster client fails on
         a server without cluster mode.'
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      description: How many numbers each vector has, when your code writes it, as vector_search_dimensions= in Python,
+        vectorSearchDimensions in JavaScript, VectorSearchField(name, n, profile) or VectorSearchDimensions in .NET, setVectorSearchDimensions
+        in Java, or "dimensions" in REST. For a packedBit field it counts bits. Leave it out if the code does not write
+        it, for example when it only searches, or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        hamming. Leave it out if the code does not write it. Never fill in a default of the database or the SDK. Follow
+        the vector search profile of the field to its algorithm, and ignore algorithms that no field uses. Never write
+        the server default cosine, or the default of a wrapper such as LangChain, LlamaIndex, Spring AI or Semantic Kernel
+        DistanceFunction.DEFAULT.'
+    - name: vectorType
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      description: 'The type of each number in a vector, when your code writes it. Values: float32, float16, int16, int8,
+        binary. Write it whenever the code names the number type, also when that is float32. Leave it out if the code
+        does not write it. Do not write it when a wrapper picks the field type. A Semantic Kernel VectorStoreField with
+        type="float" names the number type, so it is float32.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions, metric and vectorType. Do not use it together
+        with dimensions, metric or vectorType at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), integrated_embedding (the database turns
+        text into vectors itself), reranking (the database reorders search results with a reranking model). Other values
+        are allowed: a platform that does not know a value reports that it cannot meet it. hybrid_search: search_text
+        sent together with vector_queries, or LangChain search_type "hybrid" or "semantic_hybrid" written in the code.
+        integrated_embedding: a vectorizer on a vector search profile, VectorizableTextQuery, or {kind: "text"}. reranking:
+        query_type semantic, SearchQueryType.Semantic, or LangChain semantic_hybrid, which use the semantic ranker. A
+        SemanticConfiguration with no semantic query does not count.'
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -1380,6 +1479,44 @@ spec:
           JedisCluster or RedisClusterClient in Jedis, or RedisClusterClient in Lettuce.'
         sentinel: 'Redis Sentinel: Sentinel in redis-py, NewFailoverClient in go-redis, createSentinel in node-redis,
           or a redis+sentinel:// URL.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      values: [cosine, dot_product, euclidean, hamming]
+      valueDescriptions:
+        cosine: 'Cosine similarity: metric "cosine" in HnswParameters or ExhaustiveKnnParameters, or VectorSearchAlgorithmMetric.COSINE.'
+        dot_product: 'Dot product: metric "dotProduct", or VectorSearchAlgorithmMetric.DOT_PRODUCT.'
+        euclidean: 'Euclidean distance: metric "euclidean", or VectorSearchAlgorithmMetric.EUCLIDEAN.'
+        hamming: 'Hamming distance between binary vectors: metric "hamming", or VectorSearchAlgorithmMetric.HAMMING.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      values: [cosine, dot_product, euclidean, hamming]
+      valueDescriptions:
+        cosine: 'Cosine similarity: metric "cosine" in HnswParameters or ExhaustiveKnnParameters, or VectorSearchAlgorithmMetric.COSINE.'
+        dot_product: 'Dot product: metric "dotProduct", or VectorSearchAlgorithmMetric.DOT_PRODUCT.'
+        euclidean: 'Euclidean distance: metric "euclidean", or VectorSearchAlgorithmMetric.EUCLIDEAN.'
+        hamming: 'Hamming distance between binary vectors: metric "hamming", or VectorSearchAlgorithmMetric.HAMMING.'
+    - field: interface.vectorType
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      values: [float32, float16, int16, int8, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: Collection(Edm.Single), or VectorSearchField in .NET.'
+        float16: 'Numbers with half precision: Collection(Edm.Half).'
+        int16: 'Whole numbers from -32768 to 32767: Collection(Edm.Int16).'
+        int8: 'Whole numbers from -128 to 127: Collection(Edm.SByte).'
+        binary: 'One bit for each number: Collection(Edm.Byte) with the vector encoding packedBit.'
+    - field: interface.vectors[].vectorType
+      targetKind: rc.vector_database
+      targetType: azure_ai_search
+      values: [float32, float16, int16, int8, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: Collection(Edm.Single), or VectorSearchField in .NET.'
+        float16: 'Numbers with half precision: Collection(Edm.Half).'
+        int16: 'Whole numbers from -32768 to 32767: Collection(Edm.Int16).'
+        int8: 'Whole numbers from -128 to 127: Collection(Edm.SByte).'
+        binary: 'One bit for each number: Collection(Edm.Byte) with the vector encoding packedBit.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -3314,6 +3451,175 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-azure-ai-search
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: azure_ai_search
+      description: Checks the interface of a Condition of type azure_ai_search. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: azure_ai_search
+                description: Always azure_ai_search.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, as vector_search_dimensions=
+                  in Python, vectorSearchDimensions in JavaScript, VectorSearchField(name, n, profile) or VectorSearchDimensions
+                  in .NET, setVectorSearchDimensions in Java, or "dimensions" in REST. For a packedBit field it counts
+                  bits. Leave it out if the code does not write it, for example when it only searches, or when the size
+                  comes from an embedding model at run time.
+              metric:
+                type: string
+                enum: [cosine, dot_product, euclidean, hamming]
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, hamming. Leave it out if the code does not write it. Never fill in a default of the database
+                  or the SDK. Follow the vector search profile of the field to its algorithm, and ignore algorithms that
+                  no field uses. Never write the server default cosine, or the default of a wrapper such as LangChain,
+                  LlamaIndex, Spring AI or Semantic Kernel DistanceFunction.DEFAULT.'
+              vectorType:
+                type: string
+                enum: [float32, float16, int16, int8, binary]
+                description: 'The type of each number in a vector, when your code writes it. Values: float32, float16,
+                  int16, int8, binary. Write it whenever the code names the number type, also when that is float32. Leave
+                  it out if the code does not write it. Do not write it when a wrapper picks the field type. A Semantic
+                  Kernel VectorStoreField with type="float" names the number type, so it is float32.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum: [cosine, dot_product, euclidean, hamming]
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, hamming.'
+                    vectorType:
+                      type: string
+                      enum: [float32, float16, int16, int8, binary]
+                      description: 'The type of each number in this vector, when your code writes it. Values: float32,
+                        float16, int16, int8, binary.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions, metric and vectorType.
+                  Do not use it together with dimensions, metric or vectorType at the top of the interface. Vector names
+                  are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), integrated_embedding
+                  (the database turns text into vectors itself), reranking (the database reorders search results with
+                  a reranking model). Other values are allowed: a platform that does not know a value reports that it
+                  cannot meet it. hybrid_search: search_text sent together with vector_queries, or LangChain search_type
+                  "hybrid" or "semantic_hybrid" written in the code. integrated_embedding: a vectorizer on a vector search
+                  profile, VectorizableTextQuery, or {kind: "text"}. reranking: query_type semantic, SearchQueryType.Semantic,
+                  or LangChain semantic_hybrid, which use the semantic ranker. A SemanticConfiguration with no semantic
+                  query does not count.'
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+                - required: [vectors, vectorType]
+                  description: The interface has both vectors and vectorType.
+              description: vectors is not used together with dimensions, metric or vectorType at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-azure-ai-search-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: azure_ai_search
+      description: Checks the configuration field of a Condition of type azure_ai_search.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as AZURE_AI_SEARCH_ENDPOINT.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
@@ -3328,5 +3634,6 @@ spec:
         - elasticsearch
         - mongodb
         - redis
+        - azure_ai_search
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
