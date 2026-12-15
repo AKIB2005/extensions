@@ -20,6 +20,8 @@ metadata:
     - pinecone: the Pinecone API.
     - weaviate: the Weaviate API.
     - milvus: the Milvus API, which Zilliz Cloud also offers.
+    - opensearch: OpenSearch vector search, which Amazon OpenSearch Service and Amazon OpenSearch Serverless also
+      offer.
 
     The interface can also say:
 
@@ -329,6 +331,49 @@ spec:
               name: MILVUS_TOKEN
               sensitive: true
         ```
+    - name: opensearch
+      targetKind: rc.vector_database
+      description: |-
+        Your workload uses OpenSearch vector search: an index with a knn_vector field, and knn, neural or hybrid
+        queries, all through the normal OpenSearch REST API. Amazon OpenSearch Service and Amazon OpenSearch
+        Serverless offer the same API. Code that signs its requests with AWS SigV4 shows which one with the service
+        name "es" or "aoss". The Go client reads OPENSEARCH_URL when the code gives no address. The other clients read
+        no address from the environment.
+
+        Example: a Python service that reads HOST, PORT, USERNAME and PASSWORD with os.getenv(...) and a fallback
+        value, makes OpenSearch(hosts=[{"host": host, "port": port}], http_auth=auth), and creates an index with a
+        knn_vector field with dimension 2 and space_type "l2".
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: opensearch
+          dimensions: 2
+          metric: euclidean
+        configuration:
+          env:
+            - property: host
+              name: HOST
+            - property: port
+              name: PORT
+            - property: user
+              name: USERNAME
+            - property: password
+              name: PASSWORD
+              sensitive: true
+        ```
+
+        Example: a TypeScript service that makes new Client({...AwsSigv4Signer({region: 'us-east-1', service: 'es',
+        ...}), node: 'https://search-xxx.region.es.amazonaws.com'}). The AWS credentials come from the AWS SDK, which
+        reads them on its own, so they are not listed under configuration.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: opensearch
+          provider: amazon_opensearch_service
+          region: us-east-1
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -558,6 +603,50 @@ spec:
       targetType: milvus
       description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
         from the environment.
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: How many numbers each vector has, when your code writes it, as "dimension" on a knn_vector field in
+        the index mapping. Leave it out if the code does not write it, for example when it only searches, or when the
+        size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        manhattan, chebyshev, hamming. Leave it out if the code does not write it. Never fill in a default of the database
+        or the SDK.'
+    - name: vectorType
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: 'The type of each number in a vector, when your code writes it. Values: float32, float16, int8, binary.
+        Write it whenever the code names the number type, also when that is float32. Leave it out if the code does not
+        write it. Sparse vectors are not a vectorType: write the capability sparse_vectors instead.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions, metric and vectorType. Do not use it together
+        with dimensions, metric or vectorType at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors that store only
+        their non-zero numbers), integrated_embedding (the database turns text into vectors itself). Other values are
+        allowed: a platform that does not know a value reports that it cannot meet it.'
+    - name: provider
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: 'The managed service, when your code ties itself to one service. The code shows it with the AWS signing
+        service name "es" or "aoss", or an address written in the code that ends in .es.amazonaws.com or .aoss.amazonaws.com.
+        Write it even when the address itself comes from the environment. Leave it out when nothing in the code ties it
+        to one service, for example when the code only reads an address from the environment. Lower case words joined
+        by _. Known values: amazon_opensearch_service, amazon_opensearch_serverless. Other values are allowed.'
+    - name: region
+      targetKind: rc.vector_database
+      targetType: opensearch
+      description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads the region
+        from the environment.
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -716,6 +805,58 @@ spec:
         bfloat16: 'Numbers in the bfloat16 format: DataType.BFLOAT16_VECTOR.'
         int8: 'Whole numbers from -128 to 127: DataType.INT8_VECTOR.'
         binary: 'One bit for each number: DataType.BINARY_VECTOR.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: opensearch
+      values:
+        - cosine
+        - dot_product
+        - euclidean
+        - manhattan
+        - chebyshev
+        - hamming
+      valueDescriptions:
+        cosine: 'Cosine similarity: space_type "cosinesimil".'
+        dot_product: 'Inner product: space_type "innerproduct".'
+        euclidean: 'Euclidean distance: space_type "l2".'
+        manhattan: 'Manhattan distance: space_type "l1".'
+        chebyshev: 'Chebyshev distance, the largest difference in one number: space_type "linf".'
+        hamming: 'Hamming distance between binary vectors: space_type "hamming".'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: opensearch
+      values:
+        - cosine
+        - dot_product
+        - euclidean
+        - manhattan
+        - chebyshev
+        - hamming
+      valueDescriptions:
+        cosine: 'Cosine similarity: space_type "cosinesimil".'
+        dot_product: 'Inner product: space_type "innerproduct".'
+        euclidean: 'Euclidean distance: space_type "l2".'
+        manhattan: 'Manhattan distance: space_type "l1".'
+        chebyshev: 'Chebyshev distance, the largest difference in one number: space_type "linf".'
+        hamming: 'Hamming distance between binary vectors: space_type "hamming".'
+    - field: interface.vectorType
+      targetKind: rc.vector_database
+      targetType: opensearch
+      values: [float32, float16, int8, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: data_type "float".'
+        float16: 'Numbers with half precision: data_type "half_float".'
+        int8: 'Whole numbers from -128 to 127: data_type "byte".'
+        binary: 'One bit for each number: data_type "binary".'
+    - field: interface.vectors[].vectorType
+      targetKind: rc.vector_database
+      targetType: opensearch
+      values: [float32, float16, int8, binary]
+      valueDescriptions:
+        float32: 'Numbers with single precision: data_type "float".'
+        float16: 'Numbers with half precision: data_type "half_float".'
+        int8: 'Whole numbers from -128 to 127: data_type "byte".'
+        binary: 'One bit for each number: data_type "binary".'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -1649,9 +1790,217 @@ spec:
                     not:
                       required: [provider]
                   description: No list under alternatives names a provider, because the interface already names it.
+    - id: rc-vector-database-opensearch
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: opensearch
+      description: Checks the interface of a Condition of type opensearch. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: opensearch
+                description: Always opensearch.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, as "dimension" on a knn_vector
+                  field in the index mapping. Leave it out if the code does not write it, for example when it only searches,
+                  or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum:
+                  - cosine
+                  - dot_product
+                  - euclidean
+                  - manhattan
+                  - chebyshev
+                  - hamming
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, manhattan, chebyshev, hamming. Leave it out if the code does not write it. Never fill in
+                  a default of the database or the SDK.'
+              vectorType:
+                type: string
+                enum: [float32, float16, int8, binary]
+                description: 'The type of each number in a vector, when your code writes it. Values: float32, float16,
+                  int8, binary. Write it whenever the code names the number type, also when that is float32. Leave it
+                  out if the code does not write it. Sparse vectors are not a vectorType: write the capability sparse_vectors
+                  instead.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum:
+                        - cosine
+                        - dot_product
+                        - euclidean
+                        - manhattan
+                        - chebyshev
+                        - hamming
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, manhattan, chebyshev, hamming.'
+                    vectorType:
+                      type: string
+                      enum: [float32, float16, int8, binary]
+                      description: 'The type of each number in this vector, when your code writes it. Values: float32,
+                        float16, int8, binary.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions, metric and vectorType.
+                  Do not use it together with dimensions, metric or vectorType at the top of the interface. Vector names
+                  are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors
+                  that store only their non-zero numbers), integrated_embedding (the database turns text into vectors
+                  itself). Other values are allowed: a platform that does not know a value reports that it cannot meet
+                  it.'
+              provider:
+                type: string
+                pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                description: 'The managed service, when your code ties itself to one service. The code shows it with the
+                  AWS signing service name "es" or "aoss", or an address written in the code that ends in .es.amazonaws.com
+                  or .aoss.amazonaws.com. Write it even when the address itself comes from the environment. Leave it out
+                  when nothing in the code ties it to one service, for example when the code only reads an address from
+                  the environment. Lower case words joined by _. Known values: amazon_opensearch_service, amazon_opensearch_serverless.
+                  Other values are allowed.'
+              region:
+                type: string
+                pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+                description: The cloud region that your code writes in, such as us-east-1. Leave it out if your code reads
+                  the region from the environment.
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+                - required: [vectors, vectorType]
+                  description: The interface has both vectors and vectorType.
+              description: vectors is not used together with dimensions, metric or vectorType at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-opensearch-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: opensearch
+      description: Checks the configuration field of a Condition of type opensearch.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        provider:
+                          type: string
+                          pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                          description: The managed service that this list reaches, when the code picks the service from
+                            the environment at run time.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as OPENSEARCH_URL.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
+        if:
+          required: [interface]
+          properties:
+            interface:
+              required: [provider]
+              description: The interface names a provider.
+        then:
+          properties:
+            configuration:
+              description: The configuration of a Condition whose interface names a provider.
+              properties:
+                alternatives:
+                  items:
+                    not:
+                      required: [provider]
+                  description: No list under alternatives names a provider, because the interface already names it.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
-      appliesToInterfaceTypes: [pgvector, qdrant, pinecone, weaviate, milvus]
+      appliesToInterfaceTypes: [pgvector, qdrant, pinecone, weaviate, milvus, opensearch]
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
