@@ -1,7 +1,7 @@
 name: Watch AWS models for new operations
 
-# AWS extensions in this catalog are written by hand. Each one has an
-# aws-model.yaml next to it naming the AWS Smithy model it follows. Every day
+# AWS operations in this catalog are written by hand. Each extension that lists
+# them has an aws-model.yaml next to it naming the AWS Smithy model it follows. Every day
 # this compares the operations in that model with the newest release of the
 # extension (tooling/common/watch_aws_operations.py). When AWS adds or removes
 # an operation, it opens one issue saying which, updates it if the difference
@@ -17,6 +17,7 @@ on:
   pull_request:
     paths:
       - "catalog/aws/**"
+      - "catalog/rc/model/**"
       - "tooling/common/watch_aws_operations.py"
       - "tooling/common/test_watch_aws_operations.py"
       - ".github/workflows/aws-model-watch.yml"
@@ -30,6 +31,19 @@ concurrency:
 
 jobs:
   watch:
+    name: watch ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: s3
+            label: AWS S3
+            config: catalog/aws/s3/aws-model.yaml
+            models: models/s3
+          - name: model
+            label: Amazon Bedrock Runtime
+            config: catalog/rc/model/aws-model.yaml
+            models: models/bedrock-runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -50,7 +64,7 @@ jobs:
           path: api-models-aws
           fetch-depth: 0
           filter: blob:none
-          sparse-checkout: models/s3
+          sparse-checkout: ${{ matrix.models }}
           persist-credentials: false
 
       - name: Set up Python
@@ -64,12 +78,14 @@ jobs:
       - name: Test the watcher
         run: python -m unittest discover -s tooling/common -p 'test_watch_aws_operations.py'
 
-      - name: Compare AWS S3 operations with the extension
-        id: s3
+      - name: Compare ${{ matrix.label }} operations with the extension
+        id: compare
+        env:
+          CONFIG: ${{ matrix.config }}
         run: |
-          python tooling/common/watch_aws_operations.py --config catalog/aws/s3/aws-model.yaml \
-            --models-root api-models-aws --output "$RUNNER_TEMP/s3.md"
-          cat "$RUNNER_TEMP/s3.md" >> "$GITHUB_STEP_SUMMARY"
+          python tooling/common/watch_aws_operations.py --config "$CONFIG" \
+            --models-root api-models-aws --output "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open, update or close the issue
         if: github.event_name != 'pull_request'
@@ -77,13 +93,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          CHANGED: ${{ steps.s3.outputs.changed }}
-          FINGERPRINT: ${{ steps.s3.outputs.fingerprint }}
-          TITLE: ${{ steps.s3.outputs.title }}
+          CHANGED: ${{ steps.compare.outputs.changed }}
+          FINGERPRINT: ${{ steps.compare.outputs.fingerprint }}
+          TITLE: ${{ steps.compare.outputs.title }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          body="$RUNNER_TEMP/s3.md"
+          body="$RUNNER_TEMP/summary.md"
           number="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
             --jq "map(select(.title == env.TITLE)) | .[0].number // empty")"
           if [[ "$CHANGED" == true ]]; then
