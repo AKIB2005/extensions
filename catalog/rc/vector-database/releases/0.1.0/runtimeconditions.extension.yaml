@@ -28,6 +28,8 @@ metadata:
     - redis: the Redis Query Engine vector API, which Redis 8, Redis Stack, Valkey with Valkey Search and managed
       Redis services offer.
     - azure_ai_search: the Azure AI Search API.
+    - any: the code needs a vector database but does not fix which one, for example when it gets a vector store
+      from LangChain, LlamaIndex or Spring AI, or picks one of several stores at run time.
 
     The interface can also say:
 
@@ -47,7 +49,7 @@ metadata:
     The configuration field says which environment variables your code, or the SDK it uses, reads to reach the
     database, such as PGPASSWORD or PINECONE_API_KEY. It lists only the names, never the values. The platform puts
     the values in them. If the code picks the database at run time from the environment, configuration has one
-    list for each choice, under alternatives.
+    list for each choice, under alternatives. On the type any, each list can name the store it reaches with type.
 
     Add one Condition for each vector database that your workload uses. If there is more than one, give each one a
     name.
@@ -603,6 +605,86 @@ spec:
               name: SEARCH_ENDPOINT
               required: true
         ```
+    - name: any
+      targetKind: rc.vector_database
+      description: |-
+        Your workload needs a vector database, but the code does not fix which one. For example, the code gets a
+        VectorStore from LangChain, LlamaIndex or Spring AI that something else made, or picks one of several stores
+        at run time from its settings. Use this type only then. Code that makes a wrapper for one store, such as
+        QdrantVectorStore or PineconeVectorStore from LangChain, uses the type of that store.
+
+        The platform must give a vector database that meets every field of the Condition. The store is not known, so
+        this type has no provider and no region.
+
+        When the code picks the store at run time, configuration has one list for each choice under alternatives. When
+        the code shows which store a list reaches, write that store as type on the list. When every list has a type,
+        the platform picks one list whose type it offers and fills only that list. The top-level fields, such as
+        dimensions, metric and capabilities, still apply to the store that is picked. When an environment variable
+        picks the store, put it in each list with the property selector. A store that runs inside the process, such as
+        an in-memory store, gets no list.
+
+        Example: a LangChain retrieval agent that picks its store at run time from the LangGraph setting
+        retriever_provider: Elasticsearch with an API key, Elasticsearch with a user and password, Pinecone, or
+        MongoDB. Each choice reads its own environment variables with os.environ[...]. For Pinecone,
+        PineconeVectorStore.from_existing_index also reads PINECONE_API_KEY and stops with an error without it. It
+        makes a Pinecone client with no address, so the Pinecone SDK also reads PINECONE_CONTROLLER_HOST, which is
+        optional. retriever_provider is not an environment variable, so no list has a selector.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: any
+        configuration:
+          alternatives:
+            - type: elasticsearch
+              env:
+                - property: url
+                  name: ELASTICSEARCH_URL
+                  required: true
+                - property: apiKey
+                  name: ELASTICSEARCH_API_KEY
+                  sensitive: true
+                  required: true
+            - type: elasticsearch
+              env:
+                - property: url
+                  name: ELASTICSEARCH_URL
+                  required: true
+                - property: user
+                  name: ELASTICSEARCH_USER
+                  required: true
+                - property: password
+                  name: ELASTICSEARCH_PASSWORD
+                  sensitive: true
+                  required: true
+            - type: pinecone
+              env:
+                - property: index
+                  name: PINECONE_INDEX_NAME
+                  required: true
+                - property: apiKey
+                  name: PINECONE_API_KEY
+                  sensitive: true
+                  required: true
+                - property: url
+                  name: PINECONE_CONTROLLER_HOST
+            - type: mongodb
+              env:
+                - property: url
+                  name: MONGODB_URI
+                  sensitive: true
+                  required: true
+        ```
+
+        Example: a Spring AI service that gets its store with @Autowired VectorStore vectorStore, adds documents with
+        vectorStore.add(documents), and searches with vectorStore.similaritySearch(...). The Java code does not show
+        which store Spring makes for it, so the type is any. The code shows no size and no metric.
+
+        ```condition
+        kind: rc.vector_database
+        interface:
+          type: any
+        ```
   interfaceFields:
     - name: dimensions
       targetKind: rc.vector_database
@@ -1125,6 +1207,37 @@ spec:
         integrated_embedding: a vectorizer on a vector search profile, VectorizableTextQuery, or {kind: "text"}. reranking:
         query_type semantic, SearchQueryType.Semantic, or LangChain semantic_hybrid, which use the semantic ranker. A
         SemanticConfiguration with no semantic query does not count.'
+    - name: dimensions
+      targetKind: rc.vector_database
+      targetType: any
+      description: How many numbers each vector has, when your code writes it, for example on a data model that works
+        with any store, or in the call that makes the store. Leave it out if the code does not write it, for example when
+        it only searches, or when the size comes from an embedding model at run time.
+    - name: metric
+      targetKind: rc.vector_database
+      targetType: any
+      description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product, euclidean,
+        manhattan, hamming, jaccard, chebyshev. Leave it out if the code does not write it. Never fill in a default of
+        the database or the SDK.'
+    - name: vectors
+      targetKind: rc.vector_database
+      targetType: any
+      description: One entry for each vector of an item, when your code keeps several vectors for each item, such as named
+        vectors or several vector fields. Each entry can say dimensions and metric. Do not use it together with dimensions
+        or metric at the top of the interface. Vector names are not written.
+    - name: capabilities
+      targetKind: rc.vector_database
+      targetType: any
+      description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query that
+        mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors that store only
+        their non-zero numbers), full_text_search (keyword search by the database, such as BM25), namespaces (data split
+        into named parts inside one index), multi_tenancy (the database keeps the data of each tenant apart), integrated_embedding
+        (the database turns text into vectors itself), multi_vector (a list of vectors for one item: each vector of the
+        question is compared with every vector of the item, and the best matches are added up), reranking (the database
+        reorders search results with a reranking model), json_storage (the index reads JSON documents, so the server needs
+        the JSON data type), vector_sets (Redis vector sets, a separate set of commands in Redis 8), dedicated_read_nodes
+        (the index runs on dedicated read nodes). Other values are allowed: a platform that does not know a value reports
+        that it cannot meet it.'
   fieldValues:
     - field: interface.metric
       targetKind: rc.vector_database
@@ -1517,6 +1630,44 @@ spec:
         int16: 'Whole numbers from -32768 to 32767: Collection(Edm.Int16).'
         int8: 'Whole numbers from -128 to 127: Collection(Edm.SByte).'
         binary: 'One bit for each number: Collection(Edm.Byte) with the vector encoding packedBit.'
+    - field: interface.metric
+      targetKind: rc.vector_database
+      targetType: any
+      values:
+        - cosine
+        - dot_product
+        - euclidean
+        - manhattan
+        - hamming
+        - jaccard
+        - chebyshev
+      valueDescriptions:
+        cosine: Cosine similarity or cosine distance.
+        dot_product: Dot product, also called inner product.
+        euclidean: Euclidean distance, also called L2, squared or not.
+        manhattan: Manhattan distance, also called L1.
+        hamming: Hamming distance between binary vectors.
+        jaccard: Jaccard distance between binary vectors.
+        chebyshev: 'Chebyshev distance, also called L-infinity: the largest difference in one number.'
+    - field: interface.vectors[].metric
+      targetKind: rc.vector_database
+      targetType: any
+      values:
+        - cosine
+        - dot_product
+        - euclidean
+        - manhattan
+        - hamming
+        - jaccard
+        - chebyshev
+      valueDescriptions:
+        cosine: Cosine similarity or cosine distance.
+        dot_product: Dot product, also called inner product.
+        euclidean: Euclidean distance, also called L2, squared or not.
+        manhattan: Manhattan distance, also called L1.
+        hamming: Hamming distance between binary vectors.
+        jaccard: Jaccard distance between binary vectors.
+        chebyshev: 'Chebyshev distance, also called L-infinity: the largest difference in one number.'
   schemas:
     - id: rc-vector-database-pgvector
       appliesToKind: rc.vector_database
@@ -3620,6 +3771,188 @@ spec:
                   does not make the variable optional.
             additionalProperties: false
             description: One environment variable and the setting it holds.
+    - id: rc-vector-database-any
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: any
+      description: Checks the interface of a Condition of type any. Fields from other extensions are allowed.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        required: [kind, interface]
+        properties:
+          kind:
+            const: rc.vector_database
+            description: Always rc.vector_database.
+          interface:
+            type: object
+            required: [type]
+            properties:
+              type:
+                const: any
+                description: Always any.
+              dimensions:
+                type: integer
+                minimum: 1
+                description: How many numbers each vector has, when your code writes it, for example on a data model that
+                  works with any store, or in the call that makes the store. Leave it out if the code does not write it,
+                  for example when it only searches, or when the size comes from an embedding model at run time.
+              metric:
+                type: string
+                enum:
+                  - cosine
+                  - dot_product
+                  - euclidean
+                  - manhattan
+                  - hamming
+                  - jaccard
+                  - chebyshev
+                description: 'How the database compares vectors, when your code writes it. Values: cosine, dot_product,
+                  euclidean, manhattan, hamming, jaccard, chebyshev. Leave it out if the code does not write it. Never
+                  fill in a default of the database or the SDK.'
+              vectors:
+                type: array
+                minItems: 2
+                items:
+                  type: object
+                  minProperties: 1
+                  properties:
+                    dimensions:
+                      type: integer
+                      minimum: 1
+                      description: How many numbers this vector has, when your code writes it.
+                    metric:
+                      type: string
+                      enum:
+                        - cosine
+                        - dot_product
+                        - euclidean
+                        - manhattan
+                        - hamming
+                        - jaccard
+                        - chebyshev
+                      description: 'How the database compares this vector, when your code writes it. Values: cosine, dot_product,
+                        euclidean, manhattan, hamming, jaccard, chebyshev.'
+                  additionalProperties: false
+                  description: One vector of each item, with what your code writes about it.
+                description: One entry for each vector of an item, when your code keeps several vectors for each item,
+                  such as named vectors or several vector fields. Each entry can say dimensions and metric. Do not use
+                  it together with dimensions or metric at the top of the interface. Vector names are not written.
+              capabilities:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  pattern: ^[a-z][a-z0-9]*(_[a-z0-9]+)*$
+                  description: One database feature that your code uses, in lower case words joined by _.
+                description: 'Database features that your code uses, each one once. Known values: hybrid_search (one query
+                  that mixes vector search with keyword or sparse search and joins the results), sparse_vectors (vectors
+                  that store only their non-zero numbers), full_text_search (keyword search by the database, such as BM25),
+                  namespaces (data split into named parts inside one index), multi_tenancy (the database keeps the data
+                  of each tenant apart), integrated_embedding (the database turns text into vectors itself), multi_vector
+                  (a list of vectors for one item: each vector of the question is compared with every vector of the item,
+                  and the best matches are added up), reranking (the database reorders search results with a reranking
+                  model), json_storage (the index reads JSON documents, so the server needs the JSON data type), vector_sets
+                  (Redis vector sets, a separate set of commands in Redis 8), dedicated_read_nodes (the index runs on
+                  dedicated read nodes). Other values are allowed: a platform that does not know a value reports that
+                  it cannot meet it.'
+            not:
+              anyOf:
+                - required: [vectors, dimensions]
+                  description: The interface has both vectors and dimensions.
+                - required: [vectors, metric]
+                  description: The interface has both vectors and metric.
+              description: vectors is not used together with dimensions or metric at the top of the interface.
+            additionalProperties: true
+            description: The database API that your code uses, and what it fixes.
+        additionalProperties: true
+    - id: rc-vector-database-any-configuration
+      appliesToKind: rc.vector_database
+      appliesToInterfaceType: any
+      description: Checks the configuration field of a Condition of type any.
+      schema:
+        $schema: https://json-schema.org/draft/2020-12/schema
+        type: object
+        properties:
+          configuration:
+            $ref: '#/$defs/configuration'
+            description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector
+              database. Names only, never values.
+        $defs:
+          configuration:
+            type: object
+            oneOf:
+              - required: [env]
+                properties:
+                  env:
+                    $ref: '#/$defs/envList'
+                    description: The environment variables that the workload reads.
+                additionalProperties: false
+              - required: [alternatives]
+                properties:
+                  alternatives:
+                    type: array
+                    minItems: 2
+                    items:
+                      type: object
+                      required: [env]
+                      properties:
+                        env:
+                          $ref: '#/$defs/envList'
+                          description: One list of environment variables that works on its own.
+                        type:
+                          type: string
+                          enum:
+                            - pgvector
+                            - qdrant
+                            - pinecone
+                            - weaviate
+                            - milvus
+                            - opensearch
+                            - chroma
+                            - elasticsearch
+                            - mongodb
+                            - redis
+                            - azure_ai_search
+                          description: The store that this list of environment variables reaches, when the code picks
+                            the store at run time. Leave it out if the code does not show it.
+                      additionalProperties: false
+                    description: 'Two or more lists of environment variables. Each list works on its own. The order means
+                      nothing: your code decides what happens when more than one list is set.'
+                additionalProperties: false
+            description: Either one list of environment variables (env), or two or more lists that the workload accepts
+              instead of each other (alternatives).
+          envList:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/envInput'
+            description: A list of environment variables, each named once.
+          envInput:
+            type: object
+            required: [property, name]
+            properties:
+              property:
+                type: string
+                pattern: ^[a-z][a-zA-Z0-9]*$
+                description: 'Which setting the variable holds, in camelCase. Known values: url, host, port, apiKey, user,
+                  password, database, tenant, index, collection, namespace, region, cloudId, selector. A selector is a
+                  variable that picks which store or service the code uses. Other values are allowed.'
+              name:
+                type: string
+                pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                description: The name of the environment variable, such as DATABASE_URL.
+              sensitive:
+                type: boolean
+                description: true if the value is secret.
+              required:
+                type: boolean
+                description: true if this list does not work without the variable. Leave it out, or write false, if the
+                  code or SDK can do without it. A fallback that cannot work, such as a placeholder or an empty string,
+                  does not make the variable optional.
+            additionalProperties: false
+            description: One environment variable and the setting it holds.
   conditionFields:
     - name: configuration
       appliesToKinds: [rc.vector_database]
@@ -3635,5 +3968,6 @@ spec:
         - mongodb
         - redis
         - azure_ai_search
+        - any
       description: Optional. The environment variables that your code, or the SDK it uses, reads to reach the vector database,
         such as its address, user, password or API key. Names only, never values.
