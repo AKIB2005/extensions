@@ -1,0 +1,52 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: retrieval-agent
+workload:
+  uri: https://example.com/retrieval-agent
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: any
+    configuration:
+      alternatives:
+        - type: elasticsearch
+          env:
+            - property: url
+              name: ELASTICSEARCH_URL
+              required: true
+            - property: apiKey
+              name: ELASTICSEARCH_API_KEY
+              sensitive: true
+              required: true
+        - type: elasticsearch
+          env:
+            - property: url
+              name: ELASTICSEARCH_URL
+              required: true
+            - property: user
+              name: ELASTICSEARCH_USER
+              required: true
+            - property: password
+              name: ELASTICSEARCH_PASSWORD
+              sensitive: true
+              required: true
+        - type: pinecone
+          env:
+            - property: index
+              name: PINECONE_INDEX_NAME
+              required: true
+            - property: apiKey
+              name: PINECONE_API_KEY
+              sensitive: true
+              required: true
+            - property: url
+              name: PINECONE_CONTROLLER_HOST
+        - type: mongodb
+          env:
+            - property: url
+              name: MONGODB_URI
+              sensitive: true
+              required: true

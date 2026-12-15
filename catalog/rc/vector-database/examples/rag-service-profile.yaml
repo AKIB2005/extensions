@@ -1,0 +1,26 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: rag-service
+workload:
+  uri: https://example.com/rag-service
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: pgvector
+      dimensions: 1536
+      metric: cosine
+      vectorType: float32
+    configuration:
+      env:
+        - property: host
+          name: PGHOST
+        - property: port
+          name: PGPORT
+        - property: user
+          name: PGUSER
+        - property: password
+          name: PGPASSWORD
+          sensitive: true

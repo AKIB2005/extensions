@@ -1,0 +1,15 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: essay-search
+workload:
+  uri: https://example.com/essay-search
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: pgvector
+      dimensions: 1536
+      metric: cosine
+      vectorType: float16

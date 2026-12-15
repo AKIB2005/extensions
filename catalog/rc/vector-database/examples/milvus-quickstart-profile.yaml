@@ -1,0 +1,22 @@
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsProfile
+metadata:
+  name: milvus-quickstart
+workload:
+  uri: https://example.com/milvus-quickstart
+extensions:
+  - https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml:0.1.0
+conditions:
+  - kind: rc.vector_database
+    interface:
+      type: milvus
+      dimensions: 4
+      metric: cosine
+      vectorType: float32
+    configuration:
+      env:
+        - property: url
+          name: MILVUS_URI
+        - property: token
+          name: MILVUS_TOKEN
+          sensitive: true
