@@ -31,7 +31,7 @@ package:
 packageDependencies:
     - artifact:
         kind: python-wheel
-        sha256: 8ee3496208ddbcc38dad8839f6577e9b1d2dfe2992fff2501a16b27040085fd1
+        sha256: f74e0419993825849a6e204b99aa1e267b538d699e48f7b4037964fddeb049ca
       compatibleVersionRange:
         minimumInclusive: 0.3.0
         nextBreakingExclusive: 0.4.0

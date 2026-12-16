@@ -3,7 +3,7 @@ apiVersion: runtimeconditions.io/bindings/v1alpha2
 kind: RuntimeConditionsBindingManifest
 generated:
   nonEditable: true
-  emitter: runtimeconditions-binding-emitter@sha256:c77089a818f400eb07a11275f1eeb8cf8558f89474580a785d0da537d9085931
+  emitter: runtimeconditions-binding-emitter@sha256:3d5e7d7b3538226b8e85b552d80852f49744144d60758b266f516f1575970484
   version: 0.1.0
 model:
   apiVersion: runtimeconditions.io/binding-model/v1alpha1

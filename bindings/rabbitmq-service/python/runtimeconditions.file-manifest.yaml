@@ -9,5 +9,5 @@ files:
     src/runtimeconditions_rabbitmq_service/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/runtimeconditions_rabbitmq_service/runtimeconditions.binding-model.yaml: 9cfbaf3188aabf15076434d2731da1885a26098a2945b581c3b0c441c89c199e
     src/runtimeconditions_rabbitmq_service/runtimeconditions.binding-release.yaml: fdc3abcf0a9dcd9c2cbe77f64ac73edd95f7aab46f742e5939c2d7c952d8bbc4
-    src/runtimeconditions_rabbitmq_service/runtimeconditions.bindings.yaml: 2137153b6549308899a7d152fc9ea1ae810bd75423be5f3436017aab686d5001
+    src/runtimeconditions_rabbitmq_service/runtimeconditions.bindings.yaml: e23e00f4114fb92a14bcd20895e664684c29785e73f681a1afdd2f61df518598
     src/runtimeconditions_rabbitmq_service/runtimeconditions.extension.yaml: e339f653c2c30f9f61ebd318da692b9487c2ae7afad6540e9d8ba1a9d3e989de

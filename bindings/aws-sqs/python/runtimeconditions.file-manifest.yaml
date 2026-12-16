@@ -9,5 +9,5 @@ files:
     src/runtimeconditions_aws_sqs/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/runtimeconditions_aws_sqs/runtimeconditions.binding-model.yaml: 91133b6e2fcacadd6a2e05fecf0595b96179dfeb9518b25eb58e5da43ff901e8
     src/runtimeconditions_aws_sqs/runtimeconditions.binding-release.yaml: f35e76ef2c6a59fd98857965eb379348120a138746fb71effd8be57b165cf461
-    src/runtimeconditions_aws_sqs/runtimeconditions.bindings.yaml: 03086598b549f0a4b6cd33bc20d47a4439de19e429680dc9e54f765bb34f17ce
+    src/runtimeconditions_aws_sqs/runtimeconditions.bindings.yaml: f49008a7abd5f04027b0a272b392f946e5dc69ff9523206cedb579a4f13198c9
     src/runtimeconditions_aws_sqs/runtimeconditions.extension.yaml: 17ef39f5104d63de7dfd84f5878573eb5ea40a445212402d8a9d2bb518b343af

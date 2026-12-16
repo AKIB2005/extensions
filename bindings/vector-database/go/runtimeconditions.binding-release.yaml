@@ -1,0 +1,38 @@
+apiVersion: runtimeconditions.io/binding-release/v1alpha1
+dependencyLock:
+    extensions:
+        - id: https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml
+          version: 0.1.0
+          sourceSha256: 2a3281597ffc7383e23ab2aec5c65ce0b118b69f8ef3228e82b7f265c83b8718
+          semanticSha256: 1b9d0888aa328c748a0a507b0727661a6a3c90c56f9b1829d38e0c0e2bf1d8be
+          sourceBackend: catalog
+          sourceLocator: catalog:rc/vector-database/releases/0.1.0/runtimeconditions.extension.yaml
+kind: RuntimeConditionsBindingRelease
+model:
+    apiVersion: runtimeconditions.io/binding-model/v1alpha1
+    semanticSha256: 90b55322f8a166a238beab7af6d63e2a89ed4e21b18e7ea6d3098afce53f56c6
+package:
+    coordinate: runtimeconditions.io/x/rc/vectordatabase
+    language: go
+    minimumGoVersion: "1.25"
+    name: vectordatabase
+    packageKey: vector-database
+    publicationMode: github-tag
+    version: v0.1.0
+packageDependencies: []
+provenance:
+    mode: production
+    orchestrator:
+        name: rc
+        version: 0.1.0
+        sha256: 23764404c2196c92518a6560cf511cf4def70ef2ef48a901b67380737754dea9
+    profiler:
+        name: go-rc-profiler
+        version: v0.4.0
+        sha256: bd5a4ea6c28bfea5f6d91742533866b4e13c223edf73a8a71a4edf1de1b6d98e
+    sourceDirectory: bindings/vector-database/go
+    targetReleaseTag: bindings/vector-database/go/v0.1.0
+rootExtension:
+    id: https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml
+    version: 0.1.0
+    semanticSha256: 1b9d0888aa328c748a0a507b0727661a6a3c90c56f9b1829d38e0c0e2bf1d8be

@@ -9,5 +9,5 @@ files:
     src/runtimeconditions_kafka_service/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/runtimeconditions_kafka_service/runtimeconditions.binding-model.yaml: 15790d256941205f3a70b746c9c1ec81e6f8ed45cd1b16751aa3a8f4f09e0bfc
     src/runtimeconditions_kafka_service/runtimeconditions.binding-release.yaml: 9e5184cac6ece2039888272545130cbfb84ac0703b58c175779968e37b957cb6
-    src/runtimeconditions_kafka_service/runtimeconditions.bindings.yaml: faaae3664b9eaeb2768c7a4d41ccbae46300e07777d3563d9eff8ec7acc8cd18
+    src/runtimeconditions_kafka_service/runtimeconditions.bindings.yaml: 7cf15bcfa61f7ac4b9af3b7352972f0681f9b1658bf9e0bb5b11344381a91ce0
     src/runtimeconditions_kafka_service/runtimeconditions.extension.yaml: bce155416a575395724fa8889232d3c7f2f1eeb2ceebd73fe9b49ef52dfda9a6

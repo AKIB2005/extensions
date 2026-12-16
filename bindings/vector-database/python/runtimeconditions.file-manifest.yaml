@@ -1,0 +1,13 @@
+apiVersion: runtimeconditions.io/file-manifest/v1alpha1
+kind: RuntimeConditionsFileManifest
+files:
+    MANIFEST.in: d51e89c4c7c5e16c06d543c7aac32df945dd4f536e578b6ad089b68a6f489fca
+    README.md: 53c5cef1535266aafd7cc7c32cd3041812157c464b8a867d3549f000dd250265
+    pyproject.toml: a08968ab1357162c09fb8538d7db1afc8115c2d903bd309e6a9a5d03b72deebe
+    src/runtimeconditions_vector_database/__init__.py: 0b1344c58e1f89895d1c48dc4c78e92684bf2c61992885d5d165c79349c8dce7
+    src/runtimeconditions_vector_database/bindings.py: 45d91e057668f96c09476c27944cde1aa8ab52334a6ea0d46cc0de9c0cd28d86
+    src/runtimeconditions_vector_database/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    src/runtimeconditions_vector_database/runtimeconditions.binding-model.yaml: c69c39aed87020a5a9f14ee050869d73b60eed2d796c5c726e73fe5c0763a671
+    src/runtimeconditions_vector_database/runtimeconditions.binding-release.yaml: 231fd2dd5e5adbe09dfbc2d03f10591a34d4338b8b920f089cb2d1f53d42d77f
+    src/runtimeconditions_vector_database/runtimeconditions.bindings.yaml: 3f46ff495f0ae05eda80afe1203b0e89100ccff80863d1d0e6e219086038e752
+    src/runtimeconditions_vector_database/runtimeconditions.extension.yaml: 2a3281597ffc7383e23ab2aec5c65ce0b118b69f8ef3228e82b7f265c83b8718

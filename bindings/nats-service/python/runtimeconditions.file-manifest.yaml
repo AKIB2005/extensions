@@ -9,5 +9,5 @@ files:
     src/runtimeconditions_nats_service/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/runtimeconditions_nats_service/runtimeconditions.binding-model.yaml: 801cf2e84b91c5ecbf3119fa02cc70e85a5a367602fa49977f7730155295cc14
     src/runtimeconditions_nats_service/runtimeconditions.binding-release.yaml: 696e02c8e1d2ae9d39fe63b65dc7a8a620c4b99ae63c86aca549284370f8085b
-    src/runtimeconditions_nats_service/runtimeconditions.bindings.yaml: 1e106767583d951bfcf50e3449056d79557171ca9bb6340530be841ae49e615d
+    src/runtimeconditions_nats_service/runtimeconditions.bindings.yaml: 5b9e6bf90d9b5885caf8c76afa176739c47b9952ca71cbeb0409089242a8dbd0
     src/runtimeconditions_nats_service/runtimeconditions.extension.yaml: 57e483b9eece1c1632944aa1c142750354ba484003a36bde895d9765ff98a0f1

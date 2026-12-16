@@ -9,5 +9,5 @@ files:
     src/runtimeconditions_kubernetes_api/py.typed: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
     src/runtimeconditions_kubernetes_api/runtimeconditions.binding-model.yaml: d033b662d5915c37fdbb4b12299a8e41a233fca2c8cd5f29a9cf393e2d516804
     src/runtimeconditions_kubernetes_api/runtimeconditions.binding-release.yaml: 8edb9676a81159f6b04a23855f0199cb3bd2f3c9ffcfb107876a71d59312200c
-    src/runtimeconditions_kubernetes_api/runtimeconditions.bindings.yaml: 3009481bfd97d15b504a7419918d33ea91006fccf269eaba7747ccdd5a240869
+    src/runtimeconditions_kubernetes_api/runtimeconditions.bindings.yaml: ff480687f3558847ab91070587a0f7b8406d5ca346fede18babefe6e6da5b11a
     src/runtimeconditions_kubernetes_api/runtimeconditions.extension.yaml: b53801bb40ba8ea14e347944784edbc6bd08a769f2100842382a3c93d6c3d5b9
