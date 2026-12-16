@@ -533,6 +533,33 @@ def test_nonfixed_collision_uses_parent_path() -> None:
     assert allocate_symbols("package", symbols) == {"left": "LeftA", "right": "RightA"}
 
 
+def test_reserved_name_uses_parent_path() -> None:
+    symbols = [
+        Symbol("field", "scope:qdrant:protocol", "protocol", "pascal", parents=("qdrant",)),
+    ]
+    assert allocate_symbols("package", symbols) == {"field": "QdrantProtocol"}
+
+
+def test_reserved_name_without_parent_path_is_an_error() -> None:
+    symbols = [Symbol("field", "field:protocol", "protocol", "pascal")]
+    with pytest.raises(DiagnosticError) as error:
+        allocate_symbols("package", symbols)
+    assert str(error.value) == (
+        "RCP2001 package: symbol 'Protocol' conflicts: field:protocol and python-helper:Protocol"
+    )
+
+
+def test_fixed_reserved_name_is_an_error() -> None:
+    symbols = [
+        Symbol("kind", "kind:list", "list", "snake", parents=("scope",), fixed=True),
+    ]
+    with pytest.raises(DiagnosticError) as error:
+        allocate_symbols("package", symbols)
+    assert str(error.value) == (
+        "RCP2001 package: symbol 'list' conflicts: kind:list and python-builtin:list"
+    )
+
+
 def _write_sources(root: Path, sources: dict[str, str]) -> None:
     for relative_path, source in sources.items():
         destination = root / relative_path

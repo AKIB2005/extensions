@@ -129,7 +129,13 @@ def allocate_symbols(package_coordinate: str, symbols: list[Symbol]) -> dict[str
         for (namespace, name), group in sorted(groups.items()):
             reserved = _RESERVED.get(name) if namespace == "module" else None
             if len(group) > 1 or reserved:
-                if reserved:
+                # A name taken by Python or by the generated helpers gets its
+                # parent path, like a name two symbols share. A fixed symbol,
+                # or one whose whole path is still taken, keeps the error.
+                if reserved and (
+                    len(group) == 1
+                    and (group[0].fixed or levels[group[0].key] == len(group[0].parents))
+                ):
                     fail(
                         "python-naming",
                         "RCP2001",
