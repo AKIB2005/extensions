@@ -675,3 +675,45 @@ packages:
         sourceDirectory: bindings/source-control/rust
         languageVersion: 1.100.1
         publicationMode: github-tag
+  vector-database:
+    rootExtension: https://runtimeconditions.io/extensions/rc/vector-database/0.1.0/runtimeconditions.extension.yaml
+    coreProfileSchemaVersion: 0.4.0
+    languages:
+      go:
+        coordinate: runtimeconditions.io/x/rc/vectordatabase
+        name: vectordatabase
+        version: 0.1.0
+        sourceDirectory: bindings/vector-database/go
+        languageVersion: 1.25.0
+        publicationMode: github-tag
+      python:
+        coordinate: runtimeconditions-vector-database
+        name: runtimeconditions_vector_database
+        version: 0.1.0
+        sourceDirectory: bindings/vector-database/python
+        languageVersion: 3.12.10
+        publicationMode: registry
+        registryId: pypi
+      typescript:
+        coordinate: '@runtimeconditions/vector-database'
+        name: '@runtimeconditions/vector-database'
+        version: 0.1.0
+        sourceDirectory: bindings/vector-database/typescript
+        languageVersion: 20.19.6
+        publicationMode: registry
+        registryId: npm
+      java:
+        coordinate: io.runtimeconditions.bindings:runtimeconditions-vector-database
+        name: io.runtimeconditions.bindings.vectordatabase
+        version: 0.1.0
+        sourceDirectory: bindings/vector-database/java
+        languageVersion: 21.0.12
+        publicationMode: registry
+        registryId: maven-central
+      rust:
+        coordinate: runtimeconditions-vector-database
+        name: runtimeconditions_vector_database
+        version: 0.1.0
+        sourceDirectory: bindings/vector-database/rust
+        languageVersion: 1.100.1
+        publicationMode: github-tag
