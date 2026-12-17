@@ -170,7 +170,8 @@ packages:
         version: 0.1.0
         sourceDirectory: bindings/common-integrations/rust
         languageVersion: 1.100.1
-        publicationMode: github-tag
+        publicationMode: registry
+        registryId: crates-io
   env-configuration:
     rootExtension: https://runtimeconditions.io/extensions/rc/env-configuration/v1alpha4/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
@@ -212,7 +213,8 @@ packages:
         version: 0.1.0
         sourceDirectory: bindings/env-configuration/rust
         languageVersion: 1.100.1
-        publicationMode: github-tag
+        publicationMode: registry
+        registryId: crates-io
   cql:
     rootExtension: https://runtimeconditions.io/extensions/rc/cql/0.1.0/runtimeconditions.extension.yaml
     coreProfileSchemaVersion: 0.4.0
