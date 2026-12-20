@@ -14,3 +14,11 @@ conditions:
       server: io.example/search
       tools: [search, fetch]
       auth: bearer
+    configuration:
+      env:
+        - property: url
+          name: SEARCH_MCP_URL
+          required: true
+        - property: token
+          name: SEARCH_MCP_TOKEN
+          sensitive: true

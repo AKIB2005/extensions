@@ -18,6 +18,14 @@ interface:
   server: io.example/search
   tools: [search, fetch]
   auth: bearer
+configuration:
+  env:
+    - property: url
+      name: SEARCH_MCP_URL
+      required: true
+    - property: token
+      name: SEARCH_MCP_TOKEN
+      sensitive: true
 ```
 
 The corresponding Profile condition is:
@@ -39,20 +47,36 @@ conditions:
       server: io.example/search
       tools: [search, fetch]
       auth: bearer
+    configuration:
+      env:
+        - property: url
+          name: SEARCH_MCP_URL
+          required: true
+        - property: token
+          name: SEARCH_MCP_TOKEN
+          sensitive: true
 ```
 
 ## Fields
 
-- `server` is required and is the server name registered in the MCP Registry.
-- `tools` is optional. When present, it lists the tool names the workload calls
-  so an adapter can enforce an allowlist.
-- `auth` is optional and may be `none`, `oauth`, or `bearer`. It describes the
-  server's authentication mode; credentials and authentication execution are
-  outside this extension.
+- `server` is required and names the server in the MCP Registry, not its URL.
+  It must be 3–200 characters and match
+  `^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$`.
+- `tools` is optional. Omit it when the workload may call any tool. When
+  present, it is a nonempty list of unique names matching
+  `^[A-Za-z0-9_.-]{1,128}$`; an empty list is invalid.
+- `auth` is optional: `none` means the client connects without authentication;
+  `bearer` means it sets a static bearer token or Authorization header; and
+  `oauth` means it uses an SDK OAuth client provider. Omission leaves the mode
+  unspecified, not necessarily `none`.
 
-The extension does not declare an endpoint. An adapter resolves the server and
-provides the connection details needed for Streamable HTTP. It also decides how
-to provision authentication and how to enforce the declared tool allowlist.
+The optional `configuration` maps settings to environment variables read by
+the workload; it does not contain an endpoint URL or credentials. Use `env`
+for one list, as above, or `alternatives` for two or more alternative lists
+of `env` mappings. The supported properties are `url` and `token`; token
+mappings must have `sensitive: true`. The names are chosen by the workload,
+not prescribed by the MCP SDK. An adapter supplies the connection details and
+decides how to provision authentication and enforce any tool allowlist.
 
 ## Scope
 
